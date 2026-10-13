@@ -59,7 +59,30 @@ class DataContractTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             base.movies[0].title = "Changed"  # type: ignore[misc]
 
-    @unittest.skip("A implements split_interactions and its deterministic/leakage tests")
+    @unittest.skip("A removes this skip after implementing the locked per-user split")
     def test_split_is_deterministic_and_disjoint(self) -> None:
-        pass
+        data = InteractionDataset(
+            users=(User(1), User(2)),
+            movies=tuple(Movie(item_id, f"Movie {item_id}") for item_id in range(1, 12)),
+            interactions=(
+                tuple(Interaction(1, item_id, 4.0) for item_id in range(1, 12))
+                + tuple(Interaction(2, item_id, 3.0) for item_id in range(1, 10))
+            ),
+        )
+        splits = split_interactions(data)
+        self.assertEqual(splits, split_interactions(data))
+        self.assertEqual(splits, split_interactions(data.with_interactions(tuple(reversed(data.interactions)))))
+
+        def count_user(partition: InteractionDataset, user_id: int) -> int:
+            return sum(event.user_id == user_id for event in partition.interactions)
+
+        self.assertEqual([count_user(part, 1) for part in (splits.train, splits.validation, splits.test)], [9, 1, 1])
+        self.assertEqual([count_user(part, 2) for part in (splits.train, splits.validation, splits.test)], [9, 0, 0])
+        original_pairs = {(event.user_id, event.item_id) for event in data.interactions}
+        partition_pairs = [
+            {(event.user_id, event.item_id) for event in part.interactions}
+            for part in (splits.train, splits.validation, splits.test)
+        ]
+        self.assertEqual(set.union(*partition_pairs), original_pairs)
+        self.assertEqual(sum(map(len, partition_pairs)), len(original_pairs))
 

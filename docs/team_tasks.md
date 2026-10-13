@@ -7,26 +7,25 @@ Tài liệu này ghi rõ mỗi người phụ trách file nào, cần làm gì v
 
 - Dataset hiện chọn: MovieLens `ml-latest-small`.
 - Tỷ lệ train/validation/test mặc định **80/10/10** đã chốt.
-- `random_seed=42` có trong API. Cách chia theo user và cách làm tròn
-  số rating của từng user vẫn **ĐỀ XUẤT — CẦN DUYỆT**.
-- Candidate policy hiện có trong Service: item phải xuất hiện trong train
-  và user chưa tương tác với item đó trong train. Nhóm cần duyệt chính sách
-  này trước thí nghiệm chính thức.
+- Split theo user với `random_seed=42` đã chốt. Số validation/test của
+  từng user được làm tròn xuống; phần còn lại là train.
+- Candidate policy đã chốt: item phải xuất hiện trong train và user chưa
+  tương tác với item đó trong train.
 - Loader, splitter, Popularity, ItemKNN, Recall@K, NDCG@K, Evaluator,
   CLI và Cornac benchmark chưa hoàn thiện. Các phần đó đang báo
   `NotImplementedError`.
 - Bộ khung hiện có 24 tests: 20 đạt, 4 skip cho chức năng chưa làm.
-  Fake model trong tests chỉ dùng để kiểm tra contract, không dùng làm
-  kết quả thuật toán.
+  Fake model trong tests chỉ dùng để kiểm tra API và hành vi chung,
+  không dùng làm kết quả thuật toán.
 
-Đọc `docs/module_contracts.md` trước khi sửa API public.
+Đọc `docs/module_contracts.md` trước khi sửa public API.
 `docs/architecture.md` chứa UML; mỗi người cập nhật phần của mình.
 
 ## Bắt đầu ở đâu?
 
 1. Đọc tài liệu này để biết file mình phụ trách và phần cần bàn giao.
 2. Đọc `docs/module_contracts.md` để nắm tên lớp, hàm, tham số và kiểu
-   dữ liệu chung. Trao đổi với nhóm trước khi đổi API public.
+   dữ liệu chung. Trao đổi với nhóm trước khi đổi public API.
 3. Đọc `docs/architecture.md` để nắm sơ đồ tổng thể và UML của từng phần.
 
 Để xem UML dạng hình, mở `docs/architecture.md` trên GitHub hoặc mở
@@ -77,8 +76,8 @@ Cornac dùng cùng split, candidate policy và metrics với model tự viết.
   - Báo lỗi file thiếu, header sai, dòng sai kiểu, ID lạ hoặc cặp lặp.
   - Chưa cần đọc `tags.csv` hay `links.csv`.
 - `src/cinerec/data/splitter.py`
-  - Hoàn thiện `split_interactions(...) -> DatasetSplits` sau khi nhóm
-    duyệt cách chia theo user và làm tròn.
+  - Hoàn thiện `split_interactions(...) -> DatasetSplits` theo quy tắc
+    split đã chốt trong `docs/module_contracts.md`.
   - Giữ mặc định 80/10/10 và seed 42.
   - Một cặp user–item chỉ nằm trong một partition.
   - User có holdout phải còn ít nhất một interaction trong train.
@@ -102,7 +101,7 @@ mọi interaction tham chiếu catalog hợp lệ; dữ liệu không leakage.
 
 - `src/cinerec/models/base_recommender.py`
   - Giữ `fit(train_data)`, `score(user_id, item_id)`, `is_fitted`
-    và `training_data` theo contract.
+    và `training_data` theo API chung.
   - Model con cài `_fit_impl` và `_score_impl`.
 - `src/cinerec/models/popularity.py`
   - Tự tính popularity chỉ từ train.
@@ -127,6 +126,9 @@ Cornac không được dùng trong `src/cinerec/models/`.
 
 **Bàn giao:** hai model gọi được qua `BaseRecommender`, có tests thực
 và ghi rõ công thức score/cold-start để C và D dùng đúng.
+
+Matrix Factorization là phần mở rộng nếu hai model chính đã hoàn thành
+và được đánh giá; không thay thế Popularity hoặc ItemKNN.
 
 **Hoàn thành:** giải thích được cách tính một score, kiểm tra được
 một ca lỗi và dùng được model qua cùng Service/Evaluator.
@@ -159,7 +161,7 @@ một ca lỗi và dùng được model qua cùng Service/Evaluator.
 - Phần C trong `docs/architecture.md`
   - Cập nhật UML Evaluation Layer.
 
-**Benchmark policy đang chờ nhóm duyệt:** user cần có lịch sử train;
+**Benchmark policy đã chốt:** user cần có lịch sử train;
 relevant positive là rating test `>= 4.0` thuộc candidate set.
 User không còn relevant item hợp lệ được bỏ khỏi mẫu số và phải được đếm.
 Giữ API `evaluate()` trả `dict[str, float]`; số loại trừ ghi riêng
@@ -179,7 +181,8 @@ bằng `tests/sample_data.py` và `FixedRecommender` trước khi có model th�
   - Kiểm tra ID, `top_k`, model name và trạng thái fitted.
   - Lọc item không có rating train và item user đã tương tác trong train.
   - Sắp score giảm dần; hòa điểm thì `item_id` tăng.
-  - Chỉ đổi candidate policy khi nhóm duyệt và cập nhật tests/docs.
+  - Giữ candidate policy đã chốt; nếu thay đổi, cập nhật tests/docs
+    và review cùng các module liên quan.
 - `src/cinerec/entities/recommendation.py`
   - Giữ `Recommendation(movie, ranking_score)` bất biến.
 - `main.py`
@@ -199,8 +202,8 @@ trước khi model thật hoàn tất.
 
 ## File dùng chung
 
-- `docs/module_contracts.md`: nguồn sự thật cho API. Đề xuất đổi API
-  phải ghi chữ ký cũ/mới và người bị ảnh hưởng để nhóm review.
+- `docs/module_contracts.md`: nơi ghi API chung. Khi muốn đổi API,
+  nêu rõ tên hàm, tham số, kiểu trả về trước/sau và phần bị ảnh hưởng.
 - `docs/architecture.md`: mỗi người sửa UML module mình; D ghép chung.
   Mermaid source hiện chưa được xác minh render trên GitHub.
 - `tests/sample_data.py`: fixture dùng chung; không đổi ID/rating đang
@@ -210,7 +213,7 @@ trước khi model thật hoàn tất.
 - `pyproject.toml`, `__init__.py`, `README.md`: cập nhật trong cùng PR
   với thay đổi import, dependency hoặc hướng dẫn liên quan.
 
-A/B/C/D phát triển song song trên hợp đồng chung. A làm dữ liệu,
+A/B/C/D phát triển song song theo API chung. A làm dữ liệu,
 B làm model, C dùng fake model để viết evaluation, D dùng fake model
 để kiểm service và CLI. Khi các module xong, cả nhóm cùng chạy
 load → split → fit → recommend → evaluate và sửa lỗi tích hợp.
@@ -231,8 +234,8 @@ Không thêm test `pass` để tạo cảm giác hoàn thành.
 ## Quy trình Git
 
 Mỗi người làm trên nhánh của mình: `feature/data`, `feature/models`,
-`feature/evaluation`, `feature/services`. Tạo PR vào `main` và nhờ
-ít nhất một người khác review. Không sửa trực tiếp `main`.
+`feature/evaluation`, `feature/services`. Tạo PR vào `develop` và nhờ
+ít nhất một người khác review. Không sửa trực tiếp `develop`.
 
 Mỗi thành viên cần hiểu luồng qua bốn layer và giải thích, sửa được
 code trong phần mình. Nhóm tự thống nhất thời gian thực hiện.

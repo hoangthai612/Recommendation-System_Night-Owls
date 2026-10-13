@@ -2,11 +2,11 @@
 
 ## Quyết định kiến trúc
 
-Bốn phần A/B/C/D khớp yêu cầu đề bài. Hợp đồng chung là `InteractionDataset` (catalog và một partition interaction), `BaseRecommender.fit/score`, `RecommendationService.recommend`, `RankingMetric.compute` và `Evaluator.evaluate`. Model chỉ đọc train. Service lọc phim đã xem và xếp hạng; Evaluator dùng service để có cùng quy tắc ứng viên. Cornac nằm ngoài code model tự viết. Không cần web app, database, event bus, dependency injection framework hay lớp `UserService` riêng.
+Bốn phần A/B/C/D khớp yêu cầu đề bài. Các module kết nối qua `InteractionDataset` (catalog và một partition interaction), `BaseRecommender.fit/score`, `RecommendationService.recommend`, `RankingMetric.compute` và `Evaluator.evaluate`. Model chỉ đọc train. Service lọc phim đã xem và xếp hạng; Evaluator dùng service để có cùng quy tắc ứng viên. Cornac nằm ngoài code model tự viết. Không cần web app, database, event bus, dependency injection framework hay lớp `UserService` riêng.
 
-**Trạng thái duyệt 13/10/2026:** Các chữ ký public giữ nguyên. Chính sách ứng viên train-supported đã có trong Service nhưng vẫn là **ĐỀ XUẤT — CẦN DUYỆT** của cả nhóm. Tỷ lệ split **80/10/10 đã chốt theo xác nhận mới**; mã đã đổi mặc định tương ứng. Cách chia theo từng user với seed 42 vẫn là **ĐỀ XUẤT — CẦN DUYỆT**. Xem bảng trạng thái trong [module_contracts.md](module_contracts.md). Các sơ đồ dưới đây là Mermaid source; **chưa xác minh render bằng Mermaid/GitHub**.
+**API và quy tắc đã thống nhất:** Giữ tên hàm, tham số và kiểu trả về hiện tại; candidate policy dùng item có interaction trong train; split theo từng user với seed 42 và tỷ lệ mặc định 80/10/10. Quy tắc làm tròn và điều kiện đánh giá ở [API giữa các module](module_contracts.md). Các sơ đồ dưới đây là Mermaid source; **chưa xác minh render bằng Mermaid/GitHub**.
 
-Điểm thay đổi so với phác thảo ban đầu: thêm `entities/`, `InteractionDataset`, `DatasetSplits`, `Recommendation`, `DataRepository`, `RankingMetric` và `benchmarks/` để kiểu giao tiếp rõ và giữ Cornac tách biệt. `split_interactions` là hàm vì chưa cần trạng thái hay đa hình. Không tạo lớp chỉ để bọc một hàm. `BaseRecommender` có lifecycle chung; các thuật toán chỉ hiện thực hook riêng. Hợp đồng chi tiết ở [module_contracts.md](module_contracts.md).
+Điểm thay đổi so với phác thảo ban đầu: thêm `entities/`, `InteractionDataset`, `DatasetSplits`, `Recommendation`, `DataRepository`, `RankingMetric` và `benchmarks/` để kiểu giao tiếp rõ và giữ Cornac tách biệt. `split_interactions` là hàm vì chưa cần trạng thái hay đa hình. Không tạo lớp chỉ để bọc một hàm. `BaseRecommender` có lifecycle chung; các thuật toán chỉ hiện thực hook riêng. Chi tiết API ở [API giữa các module](module_contracts.md).
 
 ## 1. Kiến trúc tổng thể
 
@@ -179,7 +179,7 @@ classDiagram
 
 `split_interactions(dataset, validation_fraction, test_fraction, random_seed)` là hàm dùng `InteractionDataset` và tạo `DatasetSplits`.
 
-Tỷ lệ train/validation/test **80/10/10 đã chốt** và là mặc định của hàm. Đề xuất còn cần nhóm duyệt: split ngẫu nhiên theo từng user, seed 42 và quy tắc làm tròn/giữ user trong train. UML mô tả chữ ký và quan hệ lớp; hàm split vẫn chưa được hiện thực.
+Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từng user với seed 42; số validation/test của mỗi user được làm tròn xuống, phần còn lại là train. Chi tiết thứ tự xáo trộn và xử lý user ít rating ở [API giữa các module](module_contracts.md). UML mô tả API và quan hệ lớp; hàm split vẫn chưa được hiện thực.
 
 ### B — Model
 
@@ -265,9 +265,9 @@ classDiagram
 
 ## Tự phản biện theo tiêu chí OOP
 
-**Bắt buộc sửa/khóa trước khi làm:** Quy tắc split và candidate set phải cố định để tránh leakage và so Cornac sai; tên/kiểu API và cách xử lý user mới phải được cả nhóm ký duyệt. Benchmark chính xét user có lịch sử train và ít nhất một relevant item hợp lệ ở test; báo cáo số user/cold item bị loại. Không dùng kết quả test để tune model hoặc tạo score. Công thức Recall/NDCG phải được kiểm bằng ví dụ tính tay. Service hiện duyệt toàn bộ catalog cho mỗi yêu cầu, chấp nhận được với `ml-latest-small` nhưng không mở rộng trực tiếp cho dữ liệu lớn. ItemKNN không được tạo ma trận tương đồng dày `num_items × num_items` như cách mặc định; riêng 9.742 phim đã cần khoảng 760 MB ở `float64`, chưa kể overhead.
+**Điều kiện triển khai:** Quy tắc split, candidate set và API đã chốt trong `module_contracts.md`. Benchmark chính xét user có lịch sử train và ít nhất một relevant item hợp lệ ở test; báo cáo số user/cold item bị loại. User có trong catalog nhưng chưa có lịch sử train là cold-start; model chọn fallback hoặc `-inf` và ghi rõ chính sách. Không dùng kết quả test để tune model hoặc tạo score. Công thức Recall/NDCG phải được kiểm bằng ví dụ tính tay. Service hiện duyệt toàn bộ catalog cho mỗi yêu cầu, chấp nhận được với `ml-latest-small` nhưng không mở rộng trực tiếp cho dữ liệu lớn. ItemKNN không được tạo ma trận tương đồng dày `num_items × num_items` như cách mặc định; riêng 9.742 phim đã cần khoảng 760 MB ở `float64`, chưa kể overhead.
 
 **Nên cải thiện trong quá trình triển khai:** A thêm test file lỗi và tỉ lệ split; B cache tập ID/ma trận trong model để tránh tính lại, nhưng không đổi API; C báo cáo số user relevant và số ứng viên; D đổi `main.py` thành CLI có thông báo lỗi hữu ích. Review chéo theo đúng phần phụ thuộc A→B/C/D, B→C/D.
 
-**Để sau nếu còn thời gian:** Matrix Factorization, tối ưu vector hóa, giao diện web, nhiều kiểu đánh giá. Với 30 ngày, ưu tiên một model tự viết chạy đúng và giải thích được, hai metrics đúng, Cornac cùng quy trình. `Popularity` là baseline hữu ích; `ItemKNN` chỉ nên giữ nếu còn đủ thời gian kiểm chứng. Việc có nhiều lớp chỉ có giá trị khi chúng bảo vệ hợp đồng, lifecycle và thay thế model/metric được bằng đa hình.
+**Phạm vi model:** `Popularity` và `ItemKNN` là hai model tự viết chính, đều cần được kiểm chứng bằng tests và cùng quy trình đánh giá. Matrix Factorization là phần mở rộng nếu nhóm hoàn tất hai model chính; khi thêm, model này dùng cùng `BaseRecommender.fit/score`, Service và Evaluator. Giao diện web và các kiểu đánh giá bổ sung ngoài phạm vi hiện tại. Các lớp cần giữ API ổn định, quản lý trạng thái `fit()` và cho phép thay thế model/metric bằng đa hình.
 
