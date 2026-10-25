@@ -21,7 +21,18 @@ class RecallAtK(RankingMetric):
         return "recall_at_k"
 
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
-        raise NotImplementedError("C: implement Recall@K")
+        if top_k <= 0:
+            raise InvalidRequestError("top_k must be positive")
+        if len(relevant_items) == 0:
+            raise InvalidRequestError("The number of relevant items must be positive")
+
+        top_k_set = ranked_items[:top_k]
+        hits_K = []
+        for item in top_k_set:
+            if item in relevant_items:
+                hits_K.append(item)
+        res = float(len(hits_K)/len(relevant_items))
+        return res
 
 
 class NDCGAtK(RankingMetric):
