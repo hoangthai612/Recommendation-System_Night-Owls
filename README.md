@@ -28,6 +28,8 @@ unit tests; `benchmarks/` dành cho đối chứng Cornac. API và sơ đồ l�
 được mô tả trong [API giữa các module](docs/module_contracts.md) và
 [architecture](docs/architecture.md).
 
+Thư viện tham khảo cho phần đối chứng: [Cornac (PreferredAI)](https://github.com/PreferredAI/cornac).
+
 ## Dữ liệu và quy trình đánh giá
 
 Dự án bắt đầu với MovieLens `ml-latest-small`, đọc `ratings.csv` và
