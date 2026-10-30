@@ -1,3 +1,5 @@
+import math
+import random
 import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
@@ -6,7 +8,7 @@ from pathlib import Path
 
 from cinerec.data import DatasetSplits, InteractionDataset, MovieLensRepository, split_interactions
 from cinerec.entities import Interaction, Movie, User
-from cinerec.exceptions import InvalidDataError
+from cinerec.exceptions import InvalidDataError, InvalidRequestError
 from tests.sample_data import tiny_dataset
 
 
@@ -61,7 +63,6 @@ class DataContractTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             base.movies[0].title = "Changed"  # type: ignore[misc]
 
-    @unittest.skip("A removes this skip after implementing the locked per-user split")
     def test_split_is_deterministic_and_disjoint(self) -> None:
         data = InteractionDataset(
             users=(User(1), User(2)),
@@ -510,4 +511,213 @@ class MovieLensLoaderTests(unittest.TestCase):
             self.assertIn("ratings.csv", str(ctx.exception))
 
 
+class SplitterTests(unittest.TestCase):
+    def test_t11_invalid_fractions_raise_invalid_request(self) -> None:
+        base = tiny_dataset()
+        bad_single_fractions = [-0.1, float("nan"), float("inf"), True, "0.1"]
 
+        for bad in bad_single_fractions:
+            with self.subTest(case=f"val_{bad}"):
+                with self.assertRaises(InvalidRequestError):
+                    split_interactions(base, validation_fraction=bad)
+            with self.subTest(case=f"test_{bad}"):
+                with self.assertRaises(InvalidRequestError):
+                    split_interactions(base, test_fraction=bad)
+
+        bad_pairs = [(0.5, 0.5), (0.6, 0.5), (0.7, 0.3)]
+        for vf, tf in bad_pairs:
+            with self.subTest(case=f"pair_{vf}_{tf}"):
+                with self.assertRaises(InvalidRequestError):
+                    split_interactions(base, validation_fraction=vf, test_fraction=tf)
+        
+    def test_t12_invalid_seeds_raise_invalid_request(self) -> None:
+        base = tiny_dataset()
+        bad_seeds = [42.0, "42", None, True]
+
+        for bad in bad_seeds:
+            with self.subTest(case=f"seed_{bad}"):
+                with self.assertRaises(InvalidRequestError):
+                    split_interactions(base, random_seed=bad)
+    
+    def test_t13_invalid_dataset_raises_invalid_data(self) -> None:
+        base = tiny_dataset()
+        empty_dataset = base.with_interactions(())
+
+        with self.assertRaises(InvalidDataError):
+            split_interactions(empty_dataset)
+        with self.assertRaises(InvalidDataError):
+            split_interactions("not a dataset")
+    
+    def test_t14_catalogs_are_preserved_across_all_partitions(self) -> None:
+        base = tiny_dataset() 
+        splits = split_interactions(base)
+        for part in (splits.train, splits.validation, splits.test):
+            self.assertEqual(part.users, base.users)
+            self.assertEqual(part.movies, base.movies)
+            self.assertIn(User(3), part.users)
+    
+    def test_t15_custom_fractions(self) -> None:
+        data_10 = InteractionDataset(
+            users=(User(1),),
+            movies=tuple(Movie(i, f"Movie {i}") for i in range(1, 11)),
+            interactions=tuple(Interaction(1, i, 4.0) for i in range(1, 11)),
+        )
+        # 1. (0.0, 0.2) -> train=8, val=0, test=2
+        s1 = split_interactions(data_10, validation_fraction=0.0, test_fraction=0.2)
+        self.assertEqual(
+            [len(s1.train.interactions), len(s1.validation.interactions), len(s1.test.interactions)],
+            [8, 0, 2],
+        )
+        
+        s2 = split_interactions(data_10, validation_fraction=0.5, test_fraction=0.4)
+        self.assertEqual(
+        [len(s2.train.interactions), len(s2.validation.interactions), len(s2.test.interactions)],
+        [1, 5, 4],
+        )
+
+        s3 = split_interactions(data_10, validation_fraction=0.0, test_fraction=0.0)
+        self.assertEqual(
+            [len(s3.train.interactions), len(s3.validation.interactions), len(s3.test.interactions)],
+            [10, 0, 0],
+        )
+
+    def test_t16_users_with_holdout_retain_at_least_one_train_interaction(self) -> None:
+        data = InteractionDataset(
+            users=(User(1), User(2), User(3)),
+            movies=tuple(Movie(i, f"Movie {i}") for i in range(1, 25)),
+            interactions=(
+                tuple(Interaction(1, i, 4.0) for i in range(1, 21))  # n=20 -> val=2, test=2, train=16
+                + tuple(Interaction(2, i, 3.5) for i in range(1, 6))   
+                + (Interaction(3, 1, 5.0),)                          
+            ),
+        )
+        splits = split_interactions(data)
+        train_user_counts = {u.user_id: 0 for u in data.users}
+        for event in splits.train.interactions:
+            train_user_counts[event.user_id] += 1
+
+        for part in (splits.validation, splits.test):
+            for event in part.interactions:
+                self.assertGreaterEqual(train_user_counts[event.user_id], 1)
+
+    def test_t17_golden_single_rng_vs_per_user_rng(self) -> None:
+        def _expected_by_contract(
+            data: InteractionDataset,
+            vf: float = 0.1,
+            tf: float = 0.1,
+            seed: int = 42,
+        ) -> tuple[set[tuple[int, int]], set[tuple[int, int]], set[tuple[int, int]]]:
+            rng = random.Random(seed)
+            by_user: dict[int, list[Interaction]] = {}
+
+            for ev in data.interactions:
+                by_user.setdefault(ev.user_id, []).append(ev)
+            tr, va, te = [], [], []
+            for uid in sorted(by_user.keys()):
+                events = sorted(by_user[uid], key=lambda x: x.item_id)
+                rng.shuffle(events)
+                n = len(events)
+                nv = math.floor(n * vf)
+                nt = math.floor(n * tf)
+                va.extend((e.user_id, e.item_id) for e in events[:nv])
+                te.extend((e.user_id, e.item_id) for e in events[nv : nv + nt])
+                tr.extend((e.user_id, e.item_id) for e in events[nv + nt :])
+
+            return set(tr), set(va), set(te)
+
+        def _expected_per_user_rng(
+            data: InteractionDataset,
+            vf: float = 0.1,
+            tf: float = 0.1,
+            seed: int = 42,
+        ) -> tuple[set[tuple[int, int]], set[tuple[int, int]], set[tuple[int, int]]]:
+            by_user: dict[int, list[Interaction]] = {}
+            for ev in data.interactions:
+                by_user.setdefault(ev.user_id, []).append(ev)
+            tr, va, te = [], [], []
+            for uid in sorted(by_user.keys()):
+                rng = random.Random(seed)
+                events = sorted(by_user[uid], key=lambda x: x.item_id)
+                rng.shuffle(events)
+                n = len(events)
+                nv = math.floor(n * vf)
+                nt = math.floor(n * tf)
+                va.extend((e.user_id, e.item_id) for e in events[:nv])
+                te.extend((e.user_id, e.item_id) for e in events[nv : nv + nt])
+                tr.extend((e.user_id, e.item_id) for e in events[nv + nt :])
+
+            return set(tr), set(va), set(te)
+
+        users = tuple(User(uid) for uid in (1, 2, 3))
+        movies = tuple(Movie(mid, f"Movie {mid}") for mid in range(1, 25))
+        interactions = tuple(
+            Interaction(uid, mid, 4.0)
+            for uid in (1, 2, 3)
+            for mid in range(1, 25)
+        )
+        data = InteractionDataset(users=users, movies=movies, interactions=interactions)
+
+        expected_contract = _expected_by_contract(data)
+        expected_per_user = _expected_per_user_rng(data)
+
+        self.assertNotEqual(expected_contract, expected_per_user)
+
+        splits = split_interactions(data)
+        actual_train = {(e.user_id, e.item_id) for e in splits.train.interactions}
+        actual_val = {(e.user_id, e.item_id) for e in splits.validation.interactions}
+        actual_test = {(e.user_id, e.item_id) for e in splits.test.interactions}
+
+        self.assertEqual((actual_train, actual_val, actual_test), expected_contract)
+
+    def test_t18_different_seeds_produce_different_splits(self) -> None:
+        users = tuple(User(uid) for uid in (1, 2))
+        movies = tuple(Movie(mid, f"Movie {mid}") for mid in range(1, 26))
+        interactions = tuple(
+            Interaction(uid, mid, 4.0)
+            for uid in (1, 2)
+            for mid in range(1, 26)
+        )
+        self.assertGreaterEqual(len(interactions), 50)
+        data = InteractionDataset(users=users, movies=movies, interactions=interactions)
+        original_interactions = data.interactions
+
+        splits_42 = split_interactions(data, random_seed=42)
+        splits_7 = split_interactions(data, random_seed=7)
+
+        val_42 = {(e.user_id, e.item_id) for e in splits_42.validation.interactions}
+        val_7 = {(e.user_id, e.item_id) for e in splits_7.validation.interactions}
+        test_42 = {(e.user_id, e.item_id) for e in splits_42.test.interactions}
+        test_7 = {(e.user_id, e.item_id) for e in splits_7.test.interactions}
+
+        self.assertNotEqual((val_42, test_42), (val_7, test_7))
+        self.assertEqual(data.interactions, original_interactions)
+
+    @unittest.skipUnless(
+        (Path(__file__).resolve().parent.parent / "data" / "ml-latest-small").exists(),
+        "MovieLens ml-latest-small dataset not found in data/ml-latest-small",
+    )
+    def test_t19_real_dataset_split_integration(self) -> None:
+        real_data_dir = Path(__file__).resolve().parent.parent / "data" / "ml-latest-small"
+        repo = MovieLensRepository(real_data_dir)
+        dataset = repo.load()
+
+        splits = split_interactions(dataset)
+
+        self.assertEqual(len(splits.train.interactions), 81200)
+        self.assertEqual(len(splits.validation.interactions), 9818)
+        self.assertEqual(len(splits.test.interactions), 9818)
+
+        train_pairs = {(e.user_id, e.item_id) for e in splits.train.interactions}
+        val_pairs = {(e.user_id, e.item_id) for e in splits.validation.interactions}
+        test_pairs = {(e.user_id, e.item_id) for e in splits.test.interactions}
+
+        self.assertEqual(len(train_pairs & val_pairs), 0)
+        self.assertEqual(len(train_pairs & test_pairs), 0)
+        self.assertEqual(len(val_pairs & test_pairs), 0)
+
+        all_pairs = {(e.user_id, e.item_id) for e in dataset.interactions}
+        self.assertEqual(train_pairs | val_pairs | test_pairs, all_pairs)
+
+        train_user_ids = {e.user_id for e in splits.train.interactions}
+        all_user_ids = {e.user_id for e in dataset.interactions}
+        self.assertEqual(train_user_ids, all_user_ids)
