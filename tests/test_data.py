@@ -6,7 +6,7 @@ from dataclasses import FrozenInstanceError
 from inspect import signature
 from pathlib import Path
 
-from cinerec.data import DatasetSplits, InteractionDataset, MovieLensRepository, split_interactions
+from cinerec.data import DataRepository, DatasetSplits, InteractionDataset, MovieLensRepository, split_interactions
 from cinerec.entities import Interaction, Movie, User
 from cinerec.exceptions import InvalidDataError, InvalidRequestError
 from tests.sample_data import tiny_dataset
@@ -88,6 +88,49 @@ class DataContractTests(unittest.TestCase):
         ]
         self.assertEqual(set.union(*partition_pairs), original_pairs)
         self.assertEqual(sum(map(len, partition_pairs)), len(original_pairs))
+
+    def test_t20_duplicate_catalog_ids_raise_invalid_data(self) -> None:
+        with self.assertRaises(InvalidDataError):
+            InteractionDataset(
+                users = (User(1), User(1)),
+                movies = (Movie(1, "Title"), Movie(2, "Title 2")),
+                interactions = (),   
+            )
+        
+        with self.assertRaises(InvalidDataError):
+            InteractionDataset(
+                users = (User(1),),
+                movies = (Movie(1, "Movie 1"), Movie(1, "Movie 2")),
+                interactions =  (),
+            )
+
+    def test_t21_splits_reject_non_dataset_partition(self) -> None:
+        base = tiny_dataset()
+        empty = base.with_interactions(())
+        with self.assertRaises(InvalidDataError):
+            DatasetSplits(base, empty, " ")
+
+    def test_t22_entity_boundary_values_raise_invalid_data(self) -> None:
+        cases = (
+            ("user_zero", lambda: User(0)),
+            ("movie_zero", lambda: Movie(0, "Movie1")),
+            ("movie_bool", lambda: Movie(True, "Movie2")),
+            ("interaction_float_timestamp", lambda: Interaction(1, 1, 4.0, 1.6 )),
+            ("interaction_zero_rating", lambda: Interaction(1, 1, 0.0)),
+            ("interaction_negative_timestamp", lambda: Interaction(1, 1, 4.0, -3)),
+            ("interaction_bool_rating", lambda: Interaction(1, 1, True)),
+        )
+        
+        for casename, cons in cases:
+            with self.subTest(case = casename):
+                with self.assertRaises(InvalidDataError):
+                    cons()
+
+    def test_t23_data_repository_is_abstract(self) -> None:
+        with self.assertRaises(TypeError):
+            DataRepository() # type: ignore
+        
+        self.assertTrue(issubclass(MovieLensRepository, DataRepository))
 
 
 class MovieLensLoaderTests(unittest.TestCase):
@@ -571,8 +614,8 @@ class SplitterTests(unittest.TestCase):
         
         s2 = split_interactions(data_10, validation_fraction=0.5, test_fraction=0.4)
         self.assertEqual(
-        [len(s2.train.interactions), len(s2.validation.interactions), len(s2.test.interactions)],
-        [1, 5, 4],
+            [len(s2.train.interactions), len(s2.validation.interactions), len(s2.test.interactions)],
+            [1, 5, 4],
         )
 
         s3 = split_interactions(data_10, validation_fraction=0.0, test_fraction=0.0)

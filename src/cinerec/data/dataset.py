@@ -38,6 +38,19 @@ class InteractionDataset:
 
 @dataclass(frozen=True, slots=True)
 class DatasetSplits:
+    """Three disjoint interaction partitions sharing the same user/movie catalog.
+
+    Holds train, validation, and test InteractionDataset partitions.
+    All partitions must share identical users and movies catalog instances.
+    Interaction pairs (user_id, item_id) are strictly disjoint across partitions
+    to prevent data leakage.
+
+    Leakage conventions:
+        - train: model training only (model.fit).
+        - validation: hyperparameter tuning and model configuration selection.
+        - test: final evaluation holdout labels only (never used for training or scoring).
+    """
+
     train: InteractionDataset
     validation: InteractionDataset
     test: InteractionDataset
