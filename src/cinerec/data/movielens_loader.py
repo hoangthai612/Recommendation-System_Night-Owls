@@ -8,16 +8,16 @@ from cinerec.data.repository import DataRepository
 from cinerec.entities import Interaction, Movie, User
 from cinerec.exceptions import InvalidDataError
 
-_INTEGER_PATTERN = re.compile(r"[0-9]+")
-_RATING_PATTERN = re.compile(r"[0-9]+(\.[0-9]+)?")
+_integer_pattern = re.compile(r"[0-9]+")
+_rating_pattern = re.compile(r"[0-9]+(\.[0-9]+)?")
 
 
 def _parse_int(
     value: str, field_name: str, file_name: str, line_num: int, *, allow_zero: bool = False
 ) -> int:
-    if not _INTEGER_PATTERN.fullmatch(value):
+    if not _integer_pattern.fullmatch(value):
         raise InvalidDataError(
-            f"Invalid {field_name} '{value}' in '{file_name}' at line {line_num}: must match [0-9]+"
+            f"Invalid {field_name} '{value}' in '{file_name}' at line {line_num}"
         )
     parsed = int(value)
     if not allow_zero and parsed <= 0:
@@ -28,9 +28,9 @@ def _parse_int(
 
 
 def _parse_rating(value: str, file_name: str, line_num: int) -> float:
-    if not _RATING_PATTERN.fullmatch(value):
+    if not _rating_pattern.fullmatch(value):
         raise InvalidDataError(
-            f"Invalid rating '{value}' in '{file_name}' at line {line_num}: must match [0-9]+(\\.[0-9]+)?"
+            f"Invalid rating '{value}' in '{file_name}' at line {line_num}"
         )
     val = float(value)
     if not math.isfinite(val) or val <= 0:
@@ -41,21 +41,7 @@ def _parse_rating(value: str, file_name: str, line_num: int) -> float:
 
 
 class MovieLensRepository(DataRepository):
-    """Repository for loading MovieLens datasets from a directory.
-
-    Reads 'movies.csv' (movieId, title, genres) and 'ratings.csv'
-    (userId, movieId, rating, timestamp) using UTF-8 encoding.
-    Maps:
-        userId -> user_id (int)
-        movieId -> item_id (int)
-        rating -> rating (float)
-        timestamp -> timestamp (int)
-
-    Ignores genres and unused files like tags.csv or links.csv.
-    Raises InvalidDataError on missing files, malformed headers or rows,
-    type conversion failures, unknown movie references, or duplicate IDs/pairs.
-    """
-
+    """Load MovieLens movies.csv and ratings.csv from a directory."""
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
 
@@ -99,8 +85,6 @@ class MovieLensRepository(DataRepository):
             raise InvalidDataError(f"CSV error reading 'movies.csv': {exc}") from exc
         except UnicodeDecodeError as exc:
             raise InvalidDataError(f"Encoding error reading 'movies.csv': {exc}") from exc
-        except FileNotFoundError as exc:
-            raise InvalidDataError(f"File not found 'movies.csv' in '{self.data_dir}'") from exc
 
         return movie_catalog
 
@@ -165,37 +149,11 @@ class MovieLensRepository(DataRepository):
             raise InvalidDataError(f"CSV error reading 'ratings.csv': {exc}") from exc
         except UnicodeDecodeError as exc:
             raise InvalidDataError(f"Encoding error reading 'ratings.csv': {exc}") from exc
-        except FileNotFoundError as exc:
-            raise InvalidDataError(f"File not found 'ratings.csv' in '{self.data_dir}'") from exc
 
         return seen_user_ids, interactions
 
     def load(self) -> InteractionDataset:
-        """Load MovieLens ratings.csv and movies.csv into an InteractionDataset.
-
-        Reads movies.csv (movieId, title, genres) and ratings.csv (userId, movieId, rating, timestamp)
-        from self.data_dir using UTF-8 encoding. Maps columns:
-            userId -> user_id (int)
-            movieId -> item_id (int)
-            rating -> rating (float)
-            timestamp -> timestamp (int)
-
-        Raises InvalidDataError if:
-            - data_dir does not exist or is not a directory.
-            - ratings.csv or movies.csv is missing.
-            - File headers do not match expected fieldnames or file is empty.
-            - Rows have extra or missing columns, empty cells, or invalid types.
-            - movieId or userId is not a positive integer.
-            - rating is not a finite positive float.
-            - timestamp is not a nonnegative integer.
-            - An interaction references a movieId not found in movies.csv.
-            - Duplicate movieIds appear in movies.csv or duplicate (userId, movieId) in ratings.csv.
-            - UTF-8 decoding fails.
-            - CSV formatting or field limit errors occur.
-
-        Returns:
-            InteractionDataset with sorted users, sorted movies, and sorted interactions.
-        """
+        """Load MovieLens ratings.csv and movies.csv into an InteractionDataset"""
         if not self.data_dir.exists() or not self.data_dir.is_dir():
             raise InvalidDataError(
                 f"Data directory '{self.data_dir}' does not exist or is not a directory"
@@ -207,8 +165,8 @@ class MovieLensRepository(DataRepository):
         movie_catalog = self._load_movies(movies_path)
         seen_user_ids, interactions_list = self._load_ratings(ratings_path, movie_catalog)
 
-        users = tuple(User(uid) for uid in sorted(seen_user_ids))
-        movies = tuple(movie_catalog[mid] for mid in sorted(movie_catalog.keys()))
+        users = tuple(User(userid) for userid in sorted(seen_user_ids))
+        movies = tuple(movie_catalog[movieid] for movieid in sorted(movie_catalog.keys()))
         interactions = tuple(
             sorted(interactions_list, key=lambda event: (event.user_id, event.item_id))
         )

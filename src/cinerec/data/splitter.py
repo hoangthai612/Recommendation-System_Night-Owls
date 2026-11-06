@@ -1,10 +1,8 @@
 import math
 import random
-
 from cinerec.data.dataset import DatasetSplits, InteractionDataset
 from cinerec.entities import Interaction
 from cinerec.exceptions import InvalidDataError, InvalidRequestError
-
 
 def _validate_fractions(validation_fraction: float, test_fraction: float) -> None:
     for name, frac in (("validation_fraction", validation_fraction), ("test_fraction", test_fraction)):
@@ -22,8 +20,6 @@ def _validate_fractions(validation_fraction: float, test_fraction: float) -> Non
         raise InvalidRequestError(
             f"Sum of validation_fraction and test_fraction must be < 1.0"
         )
-
-
 def _validate_seed(random_seed: int) -> None:
     if type(random_seed) is not int:
         raise InvalidRequestError(
@@ -44,6 +40,9 @@ def split_interactions(
     test_fraction: float = 0.1,
     random_seed: int = 42,
 ) -> DatasetSplits:
+    """Split dataset per user into train/validation/test (default 80/10/10, seed=42).
+    Uses math.floor for validation and test counts; remaining items go to train.
+    """
     _validate_fractions(validation_fraction, test_fraction)
     _validate_seed(random_seed)
     _validate_dataset(dataset)
@@ -64,7 +63,6 @@ def split_interactions(
         n = len(user_interactions)
         n_val = math.floor(n * validation_fraction)
         n_test = math.floor(n * test_fraction)
-
         val_slice = user_interactions[:n_val]
         test_slice = user_interactions[n_val : n_val + n_test]
         train_slice = user_interactions[n_val + n_test :]
