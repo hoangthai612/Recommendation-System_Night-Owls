@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-
+from cinerec.exceptions import InvalidRequestError
+import math
 
 class RankingMetric(ABC):
     """One metric on ordered item IDs and a held-out relevant-item set."""
@@ -22,24 +23,69 @@ class RecallAtK(RankingMetric):
 
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
         if top_k <= 0:
-            raise InvalidRequestError("top_k must be positive")
+            raise InvalidRequestError("Top K must be positive")
         if len(relevant_items) == 0:
-            raise InvalidRequestError("The number of relevant items must be positive")
-
-        top_k_set = ranked_items[:top_k]
-        hits_K = []
-        for item in top_k_set:
-            if item in relevant_items:
-                hits_K.append(item)
-        res = float(len(hits_K)/len(relevant_items))
-        return res
-
-
+            return 0.0
+        
+        relevant_items_in_K = 0
+        seen = set()
+        for film in ranked_items[:top_k]:
+            if film in relevant_items and film not in seen:
+                relevant_items_in_K += 1
+                seen.add(film)
+        return relevant_items_in_K / len(relevant_items)
+    
 class NDCGAtK(RankingMetric):
     @property
     def name(self) -> str:
         return "ndcg_at_k"
 
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
-        raise NotImplementedError("C: implement binary NDCG@K")
+        if top_k <= 0:
+            raise InvalidRequestError("Top K must be positive")
+        if len(relevant_items) == 0:
+            return 0.0
+        dcg = 0.0
+        min_value = min(top_k, len(ranked_items))
+        seen = set()
+        for idx, film in enumerate(ranked_items[:min_value], start = 1):
+            if film in relevant_items and film not in seen:
+                dcg += 1 / math.log2(idx + 1)
+                seen.add(film)
+        idcg = sum(1 / math.log2(i + 1) for i in range(1, min(top_k + 1, len(relevant_items) + 1)))
+        return dcg / idcg 
+
+
+class PrecisionAtK(RankingMetric):
+    @property
+    def name(self) -> str:
+        return "precision_at_k"
+    
+    def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
+        if top_k <= 0:
+            raise InvalidRequestError("Top K must be positive")
+        if len(relevant_items) == 0:
+            return 0.0
+        
+        hits = len(set(ranked_items[:top_k]) & relevant_items)
+        return hits / top_k
+        
+
+class MAPAtK(RankingMetric):
+    @property
+    def name(self) -> str:
+        return "map_at_k"
+    
+    def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
+        if top_k <= 0:
+            raise InvalidRequestError("Top K must be positive")
+        if len(relevant_items) == 0:
+            return 0.0
+        score = 0.0
+        hits = 0
+        for idx, item in enumerate(ranked_items[:top_k], start = 1):
+            if item in relevant_items:
+                hits += 1
+                score += hits / idx
+        return score / min(len(relevant_items), top_k)
 
