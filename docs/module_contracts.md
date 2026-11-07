@@ -45,10 +45,11 @@ Các bất biến bắt buộc: không để cùng cặp ở nhiều tập; mỗ
 
 | Lớp/hàm | Cách gọi | Đầu ra / lỗi |
 |---|---|---|
-| `BaseRecommender` | `fit(self, train_data: InteractionDataset) -> None` | Huấn luyện chỉ trên train. Dataset rỗng/sai kiểu: `InvalidDataError`; lỗi trong `_train` được truyền lên và model ở trạng thái chưa fit. |
+| `BaseRecommender` | `fit(self, train_data: InteractionDataset) -> None` | Huấn luyện chỉ trên train. Dataset rỗng/sai kiểu: `InvalidDataError`; lỗi trong `_fit_impl` hoặc `_train` được truyền lên và model ở trạng thái chưa fit. |
 | `BaseRecommender` | `score(self, user_id: int, item_id: int) -> float` | Điểm **xếp hạng**, cao hơn tốt hơn; `-inf` nghĩa là không xếp hạng được. Chưa fit: `ModelNotFittedError`; ID lạ: `UnknownUserError`/`UnknownItemError`; NaN/+inf: `InvalidDataError`. |
 | `BaseRecommender` | `is_fitted: bool`, `training_data: InteractionDataset` | `training_data` chỉ có sau `fit` thành công. |
-| `BaseRecommender` | `_train(self, train_data: InteractionDataset) -> None`, `_get_score(self, user_id: int, item_id: int) -> float` | Model con viết lại hai hook; Base báo `NotImplementedError` nếu chưa viết. Không dùng `ABC`; giữ kiểm tra đầu vào chung qua `fit/score`. |
+| `BaseRecommender` | `_fit_impl(self, train_data: InteractionDataset) -> None`, `_score_impl(self, user_id: int, item_id: int) -> float` | Giữ tên hook cũ cho adapter và model giả của C/D. Mặc định chuyển tiếp sang `_train` và `_get_score`. |
+| `BaseRecommender` | `_train(self, train_data: InteractionDataset) -> None`, `_get_score(self, user_id: int, item_id: int) -> float` | Tên dễ đọc dùng trong hai model B; Base báo `NotImplementedError` nếu chưa viết hook nào tương ứng. Không dùng `ABC`; giữ kiểm tra đầu vào chung qua `fit/score`. |
 | `PopularityRecommender` | `__init__()`, hai hook trên | Đếm rating `>= 4.0` chỉ từ **train**; công thức và cold-start ở phần dưới. |
 | `ItemKNNRecommender` | `__init__(self, *, num_neighbors: int = 20) -> None`, hai hook trên | `num_neighbors` là `int` dương, không nhận `bool`; sai: `InvalidRequestError`. Tự lưu rating thưa và tính cosine, không dùng ma trận similarity dày. |
 
@@ -64,6 +65,12 @@ dấu `()` khi gọi từ Service. Mỗi lần gọi `fit()` xóa trạng thái 
 khi kiểm tra dữ liệu; nếu lần học mới thất bại, `is_fitted` là `False`,
 đọc `training_data` hoặc gọi `score()` báo `ModelNotFittedError`.
 `score()` luôn trả `float`; không nhận `bool`, chuỗi, NaN hoặc `+inf`.
+
+`fit()` gọi `_fit_impl()`, mặc định chuyển tiếp sang `_train()`.
+`score()` gọi `_score_impl()`, mặc định chuyển tiếp sang `_get_score()`.
+Popularity và ItemKNN giữ cách viết thuật toán bằng hai tên dễ đọc;
+adapter hoặc test dùng hook cũ vẫn chạy. Nếu model viết lại cả tên cũ
+và tên mới, hook tên cũ được gọi trước; Base không tự gọi hai lần.
 
 **Popularity:** điểm là số lượt rating train `>= 4.0` của phim. Phim đã
 có rating train nhưng không có rating tốt nhận `0.0`; phim có trong

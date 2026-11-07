@@ -38,6 +38,28 @@ def make_model_data():
 
 
 class ModelContractTests(unittest.TestCase):
+    def test_legacy_hooks_can_fit_and_score(self):
+        class LegacyRecommender(BaseRecommender):
+            def _fit_impl(self, train_data):
+                self.learned_data = train_data
+
+            def _score_impl(self, user_id, item_id):
+                return 2.0
+
+        model = LegacyRecommender()
+        data = tiny_dataset()
+        with self.assertRaises(ModelNotFittedError):
+            model.score(1, 2)
+        model.fit(data)
+        self.assertTrue(model.is_fitted)
+        self.assertIs(model.learned_data, data)
+        self.assertIs(model.training_data, data)
+        self.assertEqual(model.score(1, 2), 2.0)
+        with self.assertRaises(UnknownUserError):
+            model.score(99, 2)
+        with self.assertRaises(UnknownItemError):
+            model.score(1, 99)
+
     def test_lifecycle_and_training_data(self):
         model = FixedRecommender()
         self.assertFalse(model.is_fitted)

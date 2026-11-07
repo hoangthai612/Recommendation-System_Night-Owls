@@ -71,6 +71,8 @@ classDiagram
       +InteractionDataset training_data
       +fit(train_data) void
       +score(user_id, item_id) float
+      #_fit_impl(train_data) void
+      #_score_impl(user_id, item_id) float
       #_train(train_data) void
       #_get_score(user_id, item_id) float
     }
@@ -182,7 +184,7 @@ Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từn
 
 ### B — Model
 
-Base là class thông thường, không dùng `ABC` hoặc decorator. Model con viết lại `_train` và `_get_score`; hook mặc định báo `NotImplementedError`. API `fit/score/is_fitted/training_data` giữ nguyên. Popularity lưu số rating tốt theo phim; ItemKNN lưu rating thưa và tối đa `num_neighbors` láng giềng mỗi phim. Công thức, ví dụ tính tay và cold-start ở [API Models](module_contracts.md).
+Base là class thông thường, không dùng `ABC` hoặc decorator. `fit()` gọi hook cũ `_fit_impl()`, mặc định chuyển tiếp sang `_train()`; `score()` gọi hook cũ `_score_impl()`, mặc định chuyển tiếp sang `_get_score()`. Model B viết thuật toán bằng tên mới, adapter và model giả C/D dùng tên cũ vẫn chạy. Nếu chưa viết hook tương ứng thì báo `NotImplementedError`. API `fit/score/is_fitted/training_data` giữ nguyên. Popularity lưu số rating tốt theo phim; ItemKNN lưu rating thưa và tối đa `num_neighbors` láng giềng mỗi phim. Công thức, ví dụ tính tay và cold-start ở [API Models](module_contracts.md).
 
 ```mermaid
 classDiagram
@@ -191,6 +193,8 @@ classDiagram
       +score(user_id, item_id) float
       +bool is_fitted
       +InteractionDataset training_data
+      #_fit_impl(train_data) void
+      #_score_impl(user_id, item_id) float
       #_train(train_data) void
       #_get_score(user_id, item_id) float
     }

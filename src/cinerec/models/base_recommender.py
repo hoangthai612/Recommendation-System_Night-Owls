@@ -25,7 +25,7 @@ class BaseRecommender:
         if len(train_data.interactions) == 0:
             raise InvalidDataError("train_data must not be empty")
 
-        self._train(train_data)
+        self._fit_impl(train_data)
 
         for user in train_data.users:
             self._user_ids.add(user.user_id)
@@ -45,7 +45,7 @@ class BaseRecommender:
         if type(item_id) is not int or item_id not in self._item_ids:
             raise UnknownItemError(f"item_id khong ton tai: {item_id}")
 
-        ranking_score = self._get_score(user_id, item_id)
+        ranking_score = self._score_impl(user_id, item_id)
 
         if type(ranking_score) not in (int, float):
             raise InvalidDataError("Diem phai la so")
@@ -65,6 +65,12 @@ class BaseRecommender:
 
     is_fitted = property(_get_is_fitted)
     training_data = property(_get_training_data)
+
+    def _fit_impl(self, train_data):
+        return self._train(train_data)
+
+    def _score_impl(self, user_id, item_id):
+        return self._get_score(user_id, item_id)
 
     def _train(self, train_data):
         raise NotImplementedError("Model con phai viet ham hoc du lieu")
