@@ -102,7 +102,7 @@ mọi interaction tham chiếu catalog hợp lệ; dữ liệu không leakage.
 - `src/cinerec/models/base_recommender.py`
   - Giữ `fit(train_data)`, `score(user_id, item_id)`, `is_fitted`
     và `training_data` theo API chung.
-  - Model con cài `_fit_impl` và `_score_impl`.
+  - Model con cài `_train` và `_get_score`.
 - `src/cinerec/models/popularity.py`
   - Tự tính popularity chỉ từ train.
   - Ghi rõ công thức ranking score và xử lý cold-start.

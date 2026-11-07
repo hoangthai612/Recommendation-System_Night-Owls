@@ -1,60 +1,73 @@
-from abc import ABC, abstractmethod
 from math import isnan
 
-from cinerec.data.dataset import InteractionDataset
+from cinerec.data.dataset import InteractionDataset # danh sach user, phim, luot danh gia
 from cinerec.exceptions import (
-    InvalidDataError,
-    ModelNotFittedError,
-    UnknownItemError,
-    UnknownUserError,
+    InvalidDataError, # bao loi du lieu k hop le
+    ModelNotFittedError, # loi khi model chua hoc du lieu train (chua goi fit())
+    UnknownItemError, # item_id khong co trong danh sach phim
+    UnknownUserError, # user_id khong co trong danh sach user
 )
 
-
-class BaseRecommender(ABC):
-    """Common lifecycle and input checks; subclasses implement only the algorithm."""
-
-    def __init__(self) -> None:
-        self._training_data: InteractionDataset | None = None
-        self._user_ids: frozenset[int] = frozenset()
-        self._item_ids: frozenset[int] = frozenset()
-
-    @property
-    def is_fitted(self) -> bool:
-        return self._training_data is not None
-
-    @property
-    def training_data(self) -> InteractionDataset:
-        if self._training_data is None:
-            raise ModelNotFittedError("fit must complete before training_data is available")
-        return self._training_data
-
-    def fit(self, train_data: InteractionDataset) -> None:
-        if not isinstance(train_data, InteractionDataset) or not train_data.interactions:
-            raise InvalidDataError("fit requires a nonempty InteractionDataset")
+class BaseRecommender:
+    def __init__(self):
         self._training_data = None
-        self._user_ids = frozenset()
-        self._item_ids = frozenset()
-        self._fit_impl(train_data)
-        self._user_ids = frozenset(user.user_id for user in train_data.users)
-        self._item_ids = frozenset(movie.item_id for movie in train_data.movies)
+        self._user_ids = set()
+        self._item_ids = set()
+
+    def fit(self, train_data):
+        self._training_data = None
+        self._user_ids = set()
+        self._item_ids = set()
+
+        if not isinstance(train_data, InteractionDataset):
+            raise InvalidDataError("train_data must be an InteractionDataset")
+
+        if len(train_data.interactions) == 0:
+            raise InvalidDataError("train_data must not be empty")
+
+        self._train(train_data)
+
+        for user in train_data.users:
+            self._user_ids.add(user.user_id)
+
+        for movie in train_data.movies:
+            self._item_ids.add(movie.item_id)
+
         self._training_data = train_data
 
-    def score(self, user_id: int, item_id: int) -> float:
-        _ = self.training_data
+    def score(self, user_id, item_id):
+        if not self.is_fitted:
+            raise ModelNotFittedError("Model chua duoc fit")
+
         if type(user_id) is not int or user_id not in self._user_ids:
-            raise UnknownUserError(f"unknown user_id: {user_id}")
+            raise UnknownUserError(f"user_id khong ton tai: {user_id}")
+
         if type(item_id) is not int or item_id not in self._item_ids:
-            raise UnknownItemError(f"unknown item_id: {item_id}")
-        ranking_score = self._score_impl(user_id, item_id)
-        if type(ranking_score) not in (int, float) or isnan(ranking_score) or ranking_score == float("inf"):
-            raise InvalidDataError("score must be numeric and cannot be NaN or +inf")
+            raise UnknownItemError(f"item_id khong ton tai: {item_id}")
+
+        ranking_score = self._get_score(user_id, item_id)
+
+        if type(ranking_score) not in (int, float):
+            raise InvalidDataError("Diem phai la so")
+
+        if isnan(ranking_score) or ranking_score == float("inf"):
+            raise InvalidDataError("Diem khong duoc la NaN hoac +inf")
+
         return float(ranking_score)
 
-    @abstractmethod
-    def _fit_impl(self, train_data: InteractionDataset) -> None:
-        """Build model state using train interactions only."""
+    def _get_is_fitted(self):
+        return self._training_data is not None
 
-    @abstractmethod
-    def _score_impl(self, user_id: int, item_id: int) -> float:
-        """Return a ranking score; -inf means the item is not rankable."""
+    def _get_training_data(self):
+        if not self.is_fitted:
+            raise ModelNotFittedError("Model chua duoc fit")
+        return self._training_data
 
+    is_fitted = property(_get_is_fitted)
+    training_data = property(_get_training_data)
+
+    def _train(self, train_data):
+        raise NotImplementedError("Model con phai viet ham hoc du lieu")
+
+    def _get_score(self, user_id, item_id):
+        raise NotImplementedError("Model con phai viet ham tinh diem")

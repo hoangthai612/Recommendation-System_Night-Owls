@@ -24,7 +24,7 @@ flowchart LR
     C -->|xếp hạng để so cùng metrics| E
 ```
 
-Mũi tên A → S biểu thị dữ liệu catalog/train được service lấy qua `model.training_data`, không phải dependency riêng đến repository. Cornac benchmark là mã chạy ngoài `src/cinerec/models`. Service hiện chỉ xét phim có ít nhất một rating trong train và user chưa xem; quy tắc này loại các phim cold trong `movies.csv`. Khi C triển khai, adapter Cornac và model tự viết đều phải đi qua cùng `Evaluator` → `RecommendationService` → `RankingMetric.compute`. Chưa có thuật toán, adapter hay Evaluator hoạt động trong bộ khung.
+Mũi tên A → S biểu thị dữ liệu catalog/train được service lấy qua `model.training_data`, không phải dependency riêng đến repository. Cornac benchmark là mã chạy ngoài `src/cinerec/models`. Service hiện chỉ xét phim có ít nhất một rating trong train và user chưa xem; quy tắc này loại các phim cold trong `movies.csv`. Khi C triển khai, adapter Cornac và model tự viết đều phải đi qua cùng `Evaluator` → `RecommendationService` → `RankingMetric.compute`. Popularity và ItemKNN đã có thuật toán; adapter và Evaluator vẫn chưa được hiện thực.
 
 ## 2. UML class diagram
 
@@ -67,22 +67,21 @@ classDiagram
       +load() InteractionDataset
     }
     class BaseRecommender {
-      <<abstract>>
       +bool is_fitted
       +InteractionDataset training_data
       +fit(train_data) void
       +score(user_id, item_id) float
-      #_fit_impl(train_data) void
-      #_score_impl(user_id, item_id) float
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
     }
     class PopularityRecommender {
-      #_fit_impl(train_data) void
-      #_score_impl(user_id, item_id) float
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
     }
     class ItemKNNRecommender {
       +int num_neighbors
-      #_fit_impl(train_data) void
-      #_score_impl(user_id, item_id) float
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
     }
     class RankingMetric {
       <<abstract>>
@@ -183,24 +182,30 @@ Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từn
 
 ### B — Model
 
+Base là class thông thường, không dùng `ABC` hoặc decorator. Model con viết lại `_train` và `_get_score`; hook mặc định báo `NotImplementedError`. API `fit/score/is_fitted/training_data` giữ nguyên. Popularity lưu số rating tốt theo phim; ItemKNN lưu rating thưa và tối đa `num_neighbors` láng giềng mỗi phim. Công thức, ví dụ tính tay và cold-start ở [API Models](module_contracts.md).
+
 ```mermaid
 classDiagram
     class BaseRecommender {
-      <<abstract>>
       +fit(train_data) void
       +score(user_id, item_id) float
       +bool is_fitted
-      #_fit_impl(train_data) void
-      #_score_impl(user_id, item_id) float
+      +InteractionDataset training_data
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
     }
     class PopularityRecommender {
-      #_fit_impl(train_data) void
-      #_score_impl(user_id, item_id) float
+      -dict _positive_counts
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
     }
     class ItemKNNRecommender {
       +int num_neighbors
-      #_fit_impl(train_data) void
-      #_score_impl(user_id, item_id) float
+      -dict _user_ratings
+      -dict _item_ratings
+      -dict _neighbors
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
     }
     class InteractionDataset {
       +tuple interactions

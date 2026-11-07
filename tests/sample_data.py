@@ -20,9 +20,9 @@ def tiny_dataset() -> InteractionDataset:
 class FixedRecommender(BaseRecommender):
     """Test double for contracts only; not a real recommendation algorithm."""
 
-    def _fit_impl(self, train_data: InteractionDataset) -> None:
+    def _train(self, train_data: InteractionDataset) -> None:
         pass
 
-    def _score_impl(self, user_id: int, item_id: int) -> float:
+    def _get_score(self, user_id: int, item_id: int) -> float:
         return {1: 0.0, 2: 0.9, 3: 0.9, 4: float("-inf")}[item_id]
 

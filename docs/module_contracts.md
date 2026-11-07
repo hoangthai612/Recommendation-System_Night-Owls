@@ -1,6 +1,6 @@
 # CineRec — API chung giữa các module
 
-Nhóm đã thống nhất API và các quy tắc dưới đây để A, B, C, D làm độc lập. Nếu muốn đổi tên hàm, tham số, kiểu trả về, cách tính metric hoặc quy tắc lọc ứng viên, hãy cập nhật code, docs và tests trong cùng PR để các phần liên quan review. Mã hiện tại vẫn là bộ khung: `Popularity`, `ItemKNN`, metrics, evaluator, loader, splitter, CLI và Cornac chưa được hiện thực.
+Nhóm đã thống nhất API và các quy tắc dưới đây để A, B, C, D làm độc lập. Nếu muốn đổi tên hàm, tham số, kiểu trả về, cách tính metric hoặc quy tắc lọc ứng viên, hãy cập nhật code, docs và tests trong cùng PR để các phần liên quan review. Phần Models đã có `BaseRecommender`, `Popularity` và `ItemKNN`; các phần Data, Evaluation và CLI tiếp tục do A/C/D phụ trách.
 
 ## Quyết định đã chốt
 
@@ -45,16 +45,104 @@ Các bất biến bắt buộc: không để cùng cặp ở nhiều tập; mỗ
 
 | Lớp/hàm | Cách gọi | Đầu ra / lỗi |
 |---|---|---|
-| `BaseRecommender` | `fit(self, train_data: InteractionDataset) -> None` | Huấn luyện chỉ trên train. Dataset rỗng/sai kiểu: `InvalidDataError`; lỗi trong `_fit_impl` được truyền lên và model ở trạng thái chưa fit. |
+| `BaseRecommender` | `fit(self, train_data: InteractionDataset) -> None` | Huấn luyện chỉ trên train. Dataset rỗng/sai kiểu: `InvalidDataError`; lỗi trong `_train` được truyền lên và model ở trạng thái chưa fit. |
 | `BaseRecommender` | `score(self, user_id: int, item_id: int) -> float` | Điểm **xếp hạng**, cao hơn tốt hơn; `-inf` nghĩa là không xếp hạng được. Chưa fit: `ModelNotFittedError`; ID lạ: `UnknownUserError`/`UnknownItemError`; NaN/+inf: `InvalidDataError`. |
 | `BaseRecommender` | `is_fitted: bool`, `training_data: InteractionDataset` | `training_data` chỉ có sau `fit` thành công. |
-| `BaseRecommender` | `_fit_impl(self, train_data: InteractionDataset) -> None`, `_score_impl(self, user_id: int, item_id: int) -> float` | Hai hook trừu tượng để B hiện thực thuật toán, không bỏ qua kiểm tra đầu vào chung. |
-| `PopularityRecommender` | `__init__()`, hai hook trên | B chọn công thức popularity từ **train** và ghi rõ trong báo cáo. |
-| `ItemKNNRecommender` | `__init__(self, *, num_neighbors: int = 20) -> None`, hai hook trên | `num_neighbors > 0`; sai: `InvalidRequestError`. B tự chuyển `InteractionDataset` sang ma trận nội bộ và tính similarity. |
+| `BaseRecommender` | `_train(self, train_data: InteractionDataset) -> None`, `_get_score(self, user_id: int, item_id: int) -> float` | Model con viết lại hai hook; Base báo `NotImplementedError` nếu chưa viết. Không dùng `ABC`; giữ kiểm tra đầu vào chung qua `fit/score`. |
+| `PopularityRecommender` | `__init__()`, hai hook trên | Đếm rating `>= 4.0` chỉ từ **train**; công thức và cold-start ở phần dưới. |
+| `ItemKNNRecommender` | `__init__(self, *, num_neighbors: int = 20) -> None`, hai hook trên | `num_neighbors` là `int` dương, không nhận `bool`; sai: `InvalidRequestError`. Tự lưu rating thưa và tính cosine, không dùng ma trận similarity dày. |
 
 `num_neighbors` là số láng giềng của ItemKNN; `top_k` ở service/evaluator là số kết quả. Không dùng một biến `k` cho cả hai. `score` không cam kết dự đoán rating 1–5 và không cần cùng thang giữa các model. Model phải định nghĩa điểm cho user có trong catalog nhưng không có lịch sử train (ví dụ fallback popularity) hoặc trả `-inf`; chính sách thực tế phải ghi trong báo cáo. Unknown user **không** được coi là user mới. B chọn công thức similarity, trọng số rating và cách tuning khi hiện thực ItemKNN; các lựa chọn đó không làm đổi API chung. B không được dùng Cornac trong `src/cinerec/models/`.
 
 `Popularity` và `ItemKNN` là hai model tự viết chính. Matrix Factorization chỉ là phần mở rộng sau khi hai model này có tests và kết quả đánh giá; nếu thêm, lớp mới phải tuân thủ cùng `BaseRecommender.fit/score` và đi qua cùng Service/Evaluator.
+
+#### Cách hiện thực Models của B
+
+**Base:** class thông thường, không dùng `ABC` hoặc decorator. `is_fitted`
+và `training_data` giữ cách đọc thuộc tính bằng `property()`, không thêm
+dấu `()` khi gọi từ Service. Mỗi lần gọi `fit()` xóa trạng thái cũ trước
+khi kiểm tra dữ liệu; nếu lần học mới thất bại, `is_fitted` là `False`,
+đọc `training_data` hoặc gọi `score()` báo `ModelNotFittedError`.
+`score()` luôn trả `float`; không nhận `bool`, chuỗi, NaN hoặc `+inf`.
+
+**Popularity:** điểm là số lượt rating train `>= 4.0` của phim. Phim đã
+có rating train nhưng không có rating tốt nhận `0.0`; phim có trong
+catalog nhưng chưa xuất hiện trong train nhận `-inf`. User có trong
+catalog nhưng chưa có lịch sử vẫn nhận điểm Popularity chung.
+
+**ItemKNN:** lưu hai dictionary user → rating theo phim và phim → rating
+theo user. Dùng ID MovieLens làm khóa, không cần index liên tục hay ma
+trận đầy đủ. Cosine dùng rating gốc, không trừ trung bình; rating thiếu
+được hiểu là `0` trong công thức nhưng không được lưu vào dictionary:
+
+```text
+norm(i) = sqrt(sum_u rating(u, i)^2)
+sim(i, j) = sum_u rating(u, i) * rating(u, j) / (norm(i) * norm(j))
+```
+
+Norm dùng toàn bộ rating train của mỗi phim; tích vô hướng chỉ có đóng
+góp từ user đánh giá cả hai phim. Với mỗi phim, giữ tối đa `num_neighbors`
+phim khác có similarity dương cao nhất. Hòa similarity thì chọn `item_id`
+nhỏ hơn. Đây là láng giềng **toàn cục được chọn khi fit**, trước khi xét
+lịch sử riêng của từng user. Đổi `num_neighbors` cần gọi `fit()` lại.
+
+Gọi `N(i)` là láng giềng đã giữ của phim `i`, `H(u)` là phim user `u`
+đã đánh giá trong train. Điểm chỉ dùng giao của hai tập:
+
+```text
+score(u, i) = sum_j sim(i, j) * rating(u, j) / sum_j sim(i, j)
+             với j thuộc N(i) và H(u)
+```
+
+Không có lịch sử train, phim chưa có rating train hoặc không có láng
+giềng phù hợp trong lịch sử user: ItemKNN trả `-inf`, không fallback.
+Vì vậy Service có thể trả ít kết quả hoặc không có kết quả. ID ngoài
+catalog vẫn báo lỗi ở Base, không được xem là cold-start.
+
+**Ví dụ tính tay trong test:** user 1 đánh giá phim 10 là `5`, phim 20
+là `1`; user 2 đánh giá phim 10 và 30 cùng là `4`; user 3 đánh giá phim
+20 là `3`, phim 30 là `4`. Khi đó:
+
+```text
+sim(30, 10) = 16 / sqrt(32 * 41)
+sim(30, 20) = 12 / sqrt(32 * 10)
+
+num_neighbors = 2:
+score(1, 30) = (sim(30, 10) * 5 + sim(30, 20) * 1)
+               / (sim(30, 10) + sim(30, 20))
+
+num_neighbors = 1:
+phim 20 giống phim 30 hơn, nên score(1, 30) = 1
+```
+
+**Bộ nhớ:** ItemKNN chỉ giữ tối đa `số phim train * num_neighbors` cạnh
+láng giềng cùng các rating thưa. Rating được chia norm một lần rồi
+lưu vào danh sách theo user, sắp tăng dần theo `item_id`. Model lưu
+vị trí từng phim trong danh sách đó, rồi chỉ duyệt phần nằm sau phim
+đang xét. Như vậy mỗi cặp phim được cộng similarity một chiều duy nhất;
+kết quả được cập nhật vào heap láng giềng của cả hai phim.
+
+Heap giữ tối đa `num_neighbors` phần tử; phần tử yếu nhất có similarity
+nhỏ nhất, nếu hòa thì `item_id` lớn nhất. Khi kết thúc fit, láng giềng
+được sắp giảm dần theo similarity, hòa thì `item_id` tăng dần như trước.
+Mỗi lần chỉ giữ tạm dictionary similarity của một phim và không tạo
+ma trận similarity dày. Các danh sách rating chuẩn hóa và vị trí chỉ
+dùng tạm trong lúc fit, thêm bộ nhớ tuyến tính theo số rating train.
+
+Với user có `d_u` rating train, số đóng góp cặp giảm từ `d_u*(d_u-1)`
+xuống `d_u*(d_u-1)/2`. Đây là giảm phép tính lặp, không đổi bậc độ phức
+tạp: phần duyệt cặp vẫn `O(sum_u d_u^2)`, cộng chi phí heap và sắp xếp.
+Chạy được trên `ml-latest-small` không bảo đảm tốc độ trên MovieLens
+lớn hơn. Rating quá lớn làm tổng bình phương vượt giới hạn số thực
+báo `InvalidDataError`. Công thức cosine, cách chọn k láng giềng toàn
+cục và cách tính điểm không thay đổi.
+
+**Cho C/D:** cả hai model đều gọi bằng `fit(splits.train)` và
+`score(user_id, item_id)`. Service xử lý lọc đã xem, tập ứng viên, `top_k`
+và phá hòa điểm. Không so trực tiếp giá trị điểm giữa hai model. Adapter
+Cornac cần cùng dữ liệu và công thức tương ứng, không dùng nhãn test
+để tạo điểm. Các test Models gọi qua API `fit/score`, có ví dụ tính tay,
+ID lạ, cold-start, học lại, lỗi trạng thái và kiểm tra với Service.
 
 ### API của Service Layer (D)
 
@@ -98,5 +186,5 @@ Tên class dùng PascalCase; method/biến dùng snake_case. Chỉ dùng `user_i
 
 ## 3. Ví dụ phối hợp không cần thuật toán thật
 
-Các test dùng một `FixedRecommender(BaseRecommender)` có `_fit_impl` rỗng và `_score_impl` trả điểm cố định, nhằm kiểm tra lifecycle và service. Fake này chỉ sống trong `tests/`, không được dùng để báo cáo kết quả thuật toán.
+Các test dùng một `FixedRecommender(BaseRecommender)` có `_train` rỗng và `_get_score` trả điểm cố định, nhằm kiểm tra lifecycle và service. Fake này chỉ sống trong `tests/`, không được dùng để báo cáo kết quả thuật toán.
 

@@ -1,20 +1,121 @@
-from cinerec.data.dataset import InteractionDataset
-from cinerec.exceptions import InvalidRequestError
+from heapq import heappush, heapreplace
+from math import isfinite, sqrt
+
+from cinerec.exceptions import InvalidDataError, InvalidRequestError
 from cinerec.models.base_recommender import BaseRecommender
 
 
 class ItemKNNRecommender(BaseRecommender):
-    """Member B owns sparse conversion and item similarity, trained on train only."""
-
-    def __init__(self, *, num_neighbors: int = 20) -> None:
+    def __init__(self, *, num_neighbors=20):
         super().__init__()
-        if type(num_neighbors) is not int or num_neighbors <= 0:
-            raise InvalidRequestError("num_neighbors must be a positive integer")
+        self._check_num_neighbors(num_neighbors)
         self.num_neighbors = num_neighbors
 
-    def _fit_impl(self, train_data: InteractionDataset) -> None:
-        raise NotImplementedError("B: build train-only item similarity and neighbors")
+    def _check_num_neighbors(self, num_neighbors):
+        if type(num_neighbors) is not int or num_neighbors <= 0:
+            raise InvalidRequestError("num_neighbors phai la so nguyen duong")
 
-    def _score_impl(self, user_id: int, item_id: int) -> float:
-        raise NotImplementedError("B: compute an ItemKNN ranking score")
+    def _train(self, train_data):
+        self._check_num_neighbors(self.num_neighbors)
+        self._user_ratings = {}
+        self._item_ratings = {}
+        self._item_norms = {}
+        self._neighbors = {}
+
+        interactions = sorted(train_data.interactions, key=self._interaction_order)
+
+        for interaction in interactions:
+            user_id = interaction.user_id
+            item_id = interaction.item_id
+
+            if user_id not in self._user_ratings:
+                self._user_ratings[user_id] = {}
+            if item_id not in self._item_ratings:
+                self._item_ratings[item_id] = {}
+
+            self._user_ratings[user_id][item_id] = interaction.rating
+            self._item_ratings[item_id][user_id] = interaction.rating
+
+        for item_id in sorted(self._item_ratings):
+            total = 0.0
+            for rating in self._item_ratings[item_id].values():
+                total += rating * rating
+
+            if not isfinite(total) or total == 0:
+                raise InvalidDataError("Rating qua lon hoac khong the tinh cosine")
+            self._item_norms[item_id] = sqrt(total)
+
+        self._build_neighbors()
+
+    def _interaction_order(self, interaction):
+        return interaction.user_id, interaction.item_id
+
+    def _neighbor_order(self, neighbor):
+        return -neighbor[1], neighbor[0]
+
+    def _add_neighbor(self, heap, item_id, similarity):
+        candidate = (similarity, -item_id)
+        if len(heap) < self.num_neighbors:
+            heappush(heap, candidate)
+        elif candidate > heap[0]:
+            heapreplace(heap, candidate)
+
+    def _build_neighbors(self):
+        normalized_rows = {}
+        item_positions = {}
+        neighbor_heaps = {}
+
+        for item_id in self._item_ratings:
+            item_positions[item_id] = []
+            neighbor_heaps[item_id] = []
+
+        for user_id, ratings in self._user_ratings.items():
+            row = []
+            for item_id, rating in ratings.items():
+                item_positions[item_id].append((user_id, len(row)))
+                row.append((item_id, rating / self._item_norms[item_id]))
+            normalized_rows[user_id] = row
+
+        for item_id in sorted(self._item_ratings):
+            similarities = {}
+
+            for user_id, position in item_positions[item_id]:
+                row = normalized_rows[user_id]
+                rating = row[position][1]
+
+                for other_id, other_rating in row[position + 1:]:
+                    similarities[other_id] = (
+                        similarities.get(other_id, 0.0) + rating * other_rating
+                    )
+
+            for other_id, similarity in similarities.items():
+                if similarity > 0:
+                    similarity = min(similarity, 1.0)
+                    self._add_neighbor(neighbor_heaps[item_id], other_id, similarity)
+                    self._add_neighbor(neighbor_heaps[other_id], item_id, similarity)
+
+        for item_id, heap in neighbor_heaps.items():
+            neighbors = []
+            for similarity, negative_id in heap:
+                neighbors.append((-negative_id, similarity))
+            neighbors.sort(key=self._neighbor_order)
+            self._neighbors[item_id] = neighbors
+
+    def _get_score(self, user_id, item_id):
+        if user_id not in self._user_ratings or item_id not in self._neighbors:
+            return float("-inf")
+
+        weighted_sum = 0.0
+        similarity_sum = 0.0
+
+        for neighbor_id, similarity in self._neighbors[item_id]:
+            if neighbor_id in self._user_ratings[user_id]:
+                rating = self._user_ratings[user_id][neighbor_id]
+                weighted_sum += similarity * rating
+                similarity_sum += similarity
+
+        if similarity_sum == 0:
+            return float("-inf")
+
+        return weighted_sum / similarity_sum
 
