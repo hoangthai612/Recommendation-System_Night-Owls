@@ -207,7 +207,7 @@ classDiagram
       #_get_score(user_id, item_id) float
     }
     class PopularityRecommender {
-      -dict _positive_counts
+      -dict _positive_cnt
       #_train(train_data) void
       #_get_score(user_id, item_id) float
     }

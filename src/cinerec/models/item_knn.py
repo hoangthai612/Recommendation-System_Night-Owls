@@ -107,15 +107,12 @@ class ItemKNNRecommender(BaseRecommender):
 
         weighted_sum = 0.0
         similarity_sum = 0.0
-
         for neighbor_id, similarity in self._neighbors[item_id]:
             if neighbor_id in self._user_ratings[user_id]:
                 rating = self._user_ratings[user_id][neighbor_id]
                 weighted_sum += similarity * rating
                 similarity_sum += similarity
-
         if similarity_sum == 0:
             return float("-inf")
-
         return weighted_sum / similarity_sum
 

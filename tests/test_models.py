@@ -15,7 +15,8 @@ from cinerec.services import RecommendationService
 from tests.sample_data import FixedRecommender, tiny_dataset
 
 
-def make_model_data():
+# tao du lieu mau de test model
+def make_data():
     return InteractionDataset(
         users=(User(1), User(2), User(3), User(4), User(5)),
         movies=(
@@ -37,22 +38,25 @@ def make_model_data():
     )
 
 
-class ModelContractTests(unittest.TestCase):
-    def test_legacy_hooks_can_fit_and_score(self):
-        class LegacyRecommender(BaseRecommender):
+class BaseTests(unittest.TestCase):
+    # ham ten cu van hoc va cham diem duoc
+    def test_old_names(self):
+        class OldModel(BaseRecommender):
+            # luu du lieu khi hoc
             def _fit_impl(self, train_data):
-                self.learned_data = train_data
+                self.data = train_data
 
+            # tra diem co dinh de test
             def _score_impl(self, user_id, item_id):
                 return 2.0
 
-        model = LegacyRecommender()
+        model = OldModel()
         data = tiny_dataset()
         with self.assertRaises(ModelNotFittedError):
             model.score(1, 2)
         model.fit(data)
         self.assertTrue(model.is_fitted)
-        self.assertIs(model.learned_data, data)
+        self.assertIs(model.data, data)
         self.assertIs(model.training_data, data)
         self.assertEqual(model.score(1, 2), 2.0)
         with self.assertRaises(UnknownUserError):
@@ -60,7 +64,8 @@ class ModelContractTests(unittest.TestCase):
         with self.assertRaises(UnknownItemError):
             model.score(1, 99)
 
-    def test_lifecycle_and_training_data(self):
+    # kiem tra truoc va sau khi hoc
+    def test_fit(self):
         model = FixedRecommender()
         self.assertFalse(model.is_fitted)
         with self.assertRaises(ModelNotFittedError):
@@ -75,9 +80,10 @@ class ModelContractTests(unittest.TestCase):
         self.assertEqual(model.score(1, 2), 0.9)
         self.assertIsInstance(model.score(1, 2), float)
 
-    def test_unknown_ids_for_both_models(self):
+    # bao loi khi id user hoac phim sai
+    def test_bad_id(self):
         for model in (PopularityRecommender(), ItemKNNRecommender()):
-            model.fit(make_model_data())
+            model.fit(make_data())
             for user_id in (99, True, 1.0, "1", None, 0, -1):
                 with self.subTest(model=type(model).__name__, user_id=user_id):
                     with self.assertRaises(UnknownUserError):
@@ -87,84 +93,93 @@ class ModelContractTests(unittest.TestCase):
                     with self.assertRaises(UnknownItemError):
                         model.score(1, item_id)
 
-    def test_unfitted_real_models(self):
+    # model chua hoc thi bao loi
+    def test_before_fit(self):
         for model in (PopularityRecommender(), ItemKNNRecommender()):
             with self.assertRaises(ModelNotFittedError):
                 model.score(1, 10)
 
-    def test_bad_training_data_invalidates_previous_fit(self):
+    # du lieu sai thi huy trang thai da hoc
+    def test_bad_train(self):
         empty = tiny_dataset().with_interactions(())
-        for invalid_data in (None, [], empty):
+        for bad_data in (None, [], empty):
             model = PopularityRecommender()
             model.fit(tiny_dataset())
             with self.assertRaises(InvalidDataError):
-                model.fit(invalid_data)
+                model.fit(bad_data)
             self.assertFalse(model.is_fitted)
             with self.assertRaises(ModelNotFittedError):
                 model.score(1, 1)
             with self.assertRaises(ModelNotFittedError):
                 _ = model.training_data
 
-    def test_failed_refit_and_recovery(self):
-        class FailingRecommender(PopularityRecommender):
+    # thu hoc lai sau khi gap loi
+    def test_refit_error(self):
+        class FailModel(PopularityRecommender):
+            # gia lap loi khi hoc du lieu
             def _train(self, train_data):
-                if self.should_fail:
+                if self.fail:
                     raise RuntimeError("Loi hoc du lieu")
                 super()._train(train_data)
 
-        model = FailingRecommender()
-        model.should_fail = False
+        model = FailModel()
+        model.fail = False
         model.fit(tiny_dataset())
-        model.should_fail = True
+        model.fail = True
         with self.assertRaises(RuntimeError):
             model.fit(tiny_dataset())
         self.assertFalse(model.is_fitted)
         with self.assertRaises(ModelNotFittedError):
             model.score(1, 1)
 
-        model.should_fail = False
+        model.fail = False
         model.fit(tiny_dataset())
         self.assertEqual(model.score(1, 1), 1.0)
 
-    def test_score_rejects_invalid_values_and_allows_negative_infinity(self):
-        class BadScoreRecommender(FixedRecommender):
+    # tu choi diem sai va cho phep -inf
+    def test_bad_score(self):
+        class ScoreModel(FixedRecommender):
+            # tra gia tri dang duoc test
             def _get_score(self, user_id, item_id):
-                return self.result
+                return self.value
 
-        model = BadScoreRecommender()
+        model = ScoreModel()
         model.fit(tiny_dataset())
-        for result in (float("nan"), float("inf"), "1", None, True):
-            model.result = result
+        for value in (float("nan"), float("inf"), "1", None, True):
+            model.value = value
             with self.assertRaises(InvalidDataError):
                 model.score(1, 1)
-        model.result = float("-inf")
+        model.value = float("-inf")
         self.assertEqual(model.score(1, 1), float("-inf"))
-        model.result = 2
+        model.value = 2
         self.assertEqual(model.score(1, 1), 2.0)
 
-    def test_missing_algorithm_hooks_raise(self):
+    # model chua viet du ham thi bao loi
+    def test_missing_methods(self):
         model = BaseRecommender()
         with self.assertRaises(NotImplementedError):
             model.fit(tiny_dataset())
         self.assertFalse(model.is_fitted)
 
-        class MissingScoreRecommender(BaseRecommender):
+        class NoScoreModel(BaseRecommender):
+            # bo qua hoc de test ham cham diem
             def _train(self, train_data):
                 pass
 
-        model = MissingScoreRecommender()
+        model = NoScoreModel()
         model.fit(tiny_dataset())
         with self.assertRaises(NotImplementedError):
             model.score(1, 1)
 
-    def test_successful_refit_replaces_catalog_ids(self):
+    # hoc lai thi thay danh sach id
+    def test_new_catalog(self):
         data = InteractionDataset(
             users=(User(100),),
             movies=(Movie(200, "Phim moi"),),
             interactions=(Interaction(100, 200, 4.0),),
         )
         for model in (PopularityRecommender(), ItemKNNRecommender()):
-            model.fit(make_model_data())
+            model.fit(make_data())
             model.fit(data)
             with self.assertRaises(UnknownUserError):
                 model.score(1, 200)
@@ -173,16 +188,18 @@ class ModelContractTests(unittest.TestCase):
 
 
 class PopularityTests(unittest.TestCase):
-    def test_count_positive_ratings(self):
+    # dem rating tu 4 sao tro len
+    def test_count(self):
         model = PopularityRecommender()
-        model.fit(make_model_data())
+        model.fit(make_data())
         self.assertEqual(model.score(1, 10), 2.0)
         self.assertEqual(model.score(1, 20), 0.0)
         self.assertEqual(model.score(4, 10), 2.0)
         self.assertEqual(model.score(1, 50), float("-inf"))
 
-    def test_rating_threshold_includes_four(self):
-        data = make_model_data().with_interactions((
+    # rating 4 duoc tinh con duoi 4 thi khong
+    def test_threshold(self):
+        data = make_data().with_interactions((
             Interaction(1, 10, 3.5),
             Interaction(2, 10, 4.0),
             Interaction(3, 10, 4.5),
@@ -193,29 +210,32 @@ class PopularityTests(unittest.TestCase):
         self.assertEqual(model.score(1, 10), 2.0)
         self.assertEqual(model.score(1, 20), 0.0)
 
-    def test_training_again_replaces_old_counts(self):
-        data = make_model_data()
+    # hoc lai khong giu so dem cu
+    def test_refit(self):
+        data = make_data()
         model = PopularityRecommender()
         model.fit(data)
         self.assertEqual(model.score(1, 10), 2.0)
-        new_train = data.with_interactions((Interaction(1, 20, 4.5),))
-        model.fit(new_train)
+        new_data = data.with_interactions((Interaction(1, 20, 4.5),))
+        model.fit(new_data)
         self.assertEqual(model.score(1, 10), float("-inf"))
         self.assertEqual(model.score(1, 20), 1.0)
 
-    def test_service_ranks_unseen_movies_and_breaks_ties(self):
+    # loc phim da xem va xep diem hoa theo id
+    def test_recommend(self):
         model = PopularityRecommender()
-        model.fit(make_model_data())
+        model.fit(make_data())
         service = RecommendationService({"popularity": model})
-        results = service.recommend(1, 10, "popularity")
-        self.assertEqual([entry.movie.item_id for entry in results], [30, 40])
-        results = service.recommend(4, 10, "popularity")
-        self.assertEqual([entry.movie.item_id for entry in results], [10, 30, 20, 40])
+        recs = service.recommend(1, 10, "popularity")
+        self.assertEqual([entry.movie.item_id for entry in recs], [30, 40])
+        recs = service.recommend(4, 10, "popularity")
+        self.assertEqual([entry.movie.item_id for entry in recs], [10, 30, 20, 40])
 
 
 class ItemKNNTests(unittest.TestCase):
-    def test_neighbors_match_dense_cosine_reference(self):
-        vectors = {
+    # doi chieu voi cosine tinh truc tiep
+    def test_cosine(self):
+        rows = {
             10: [5, 4, 0, 0, 2],
             20: [1, 0, 3, 4, 0],
             30: [0, 4, 4, 1, 0],
@@ -224,59 +244,60 @@ class ItemKNNTests(unittest.TestCase):
             60: [0, 0, 0, 0, 0],
         }
         interactions = []
-        for item_id, ratings in vectors.items():
-            for position, rating in enumerate(ratings):
+        for item_id, row in rows.items():
+            for pos, rating in enumerate(row):
                 if rating > 0:
-                    interactions.append(Interaction(position + 1, item_id, rating))
+                    interactions.append(Interaction(pos + 1, item_id, rating))
 
         data = InteractionDataset(
             users=tuple(User(user_id) for user_id in range(1, 7)),
-            movies=tuple(Movie(item_id, str(item_id)) for item_id in vectors),
+            movies=tuple(Movie(item_id, str(item_id)) for item_id in rows),
             interactions=tuple(reversed(interactions)),
         )
 
-        for count in (1, 2, 20):
-            model = ItemKNNRecommender(num_neighbors=count)
+        for cnt in (1, 2, 20):
+            model = ItemKNNRecommender(num_neighbors=cnt)
             model.fit(data)
 
-            for item_id, ratings in vectors.items():
-                norm = sqrt(sum(rating * rating for rating in ratings))
+            for item_id, row in rows.items():
+                norm = sqrt(sum(rating * rating for rating in row))
                 if norm == 0:
                     self.assertEqual(model.score(1, item_id), float("-inf"))
                     continue
 
-                expected = []
-                for other_id, other_ratings in vectors.items():
-                    other_norm = sqrt(sum(rating * rating for rating in other_ratings))
-                    if other_id == item_id or other_norm == 0:
+                want = []
+                for other_id, other_row in rows.items():
+                    norm2 = sqrt(sum(rating * rating for rating in other_row))
+                    if other_id == item_id or norm2 == 0:
                         continue
-                    dot = sum(a * b for a, b in zip(ratings, other_ratings))
-                    similarity = dot / (norm * other_norm)
+                    dot = sum(a * b for a, b in zip(row, other_row))
+                    similarity = dot / (norm * norm2)
                     if similarity > 0:
-                        expected.append((-similarity, other_id))
+                        want.append((-similarity, other_id))
 
-                expected.sort()
-                expected = expected[:count]
-                actual = model._neighbors[item_id]
-                self.assertEqual([neighbor[0] for neighbor in actual],
-                                 [neighbor[1] for neighbor in expected])
-                for neighbor, reference in zip(actual, expected):
-                    self.assertAlmostEqual(neighbor[1], -reference[0], places=12)
+                want.sort()
+                want = want[:cnt]
+                got = model._neighbors[item_id]
+                self.assertEqual([neighbor[0] for neighbor in got],
+                                 [neighbor[1] for neighbor in want])
+                for neighbor, ref in zip(got, want):
+                    self.assertAlmostEqual(neighbor[1], -ref[0], places=12)
 
                 for user_id in range(1, 7):
-                    weighted_sum = 0.0
-                    similarity_sum = 0.0
-                    for negative_similarity, neighbor_id in expected:
-                        rating = vectors[neighbor_id][user_id - 1] if user_id <= 5 else 0
+                    total = 0.0
+                    weight = 0.0
+                    for negative_similarity, neighbor_id in want:
+                        rating = rows[neighbor_id][user_id - 1] if user_id <= 5 else 0
                         if rating > 0:
-                            weighted_sum += -negative_similarity * rating
-                            similarity_sum += -negative_similarity
-                    expected_score = float("-inf")
-                    if similarity_sum > 0:
-                        expected_score = weighted_sum / similarity_sum
-                    self.assertAlmostEqual(model.score(user_id, item_id), expected_score)
+                            total += -negative_similarity * rating
+                            weight += -negative_similarity
+                    want_score = float("-inf")
+                    if weight > 0:
+                        want_score = total / weight
+                    self.assertAlmostEqual(model.score(user_id, item_id), want_score)
 
-    def test_top_k_ties_in_both_directions(self):
+    # similarity bang nhau thi lay id nho
+    def test_tie_topk(self):
         item_ids = (10, 20, 30, 40, 50, 60)
         data = InteractionDataset(
             users=(User(1),),
@@ -286,54 +307,59 @@ class ItemKNNTests(unittest.TestCase):
         model = ItemKNNRecommender(num_neighbors=2)
         model.fit(data)
         for item_id in item_ids:
-            expected = []
+            want = []
             for other_id in item_ids:
                 if other_id != item_id:
-                    expected.append((other_id, 1.0))
-            self.assertEqual(model._neighbors[item_id], expected[:2])
+                    want.append((other_id, 1.0))
+            self.assertEqual(model._neighbors[item_id], want[:2])
 
-    def test_cosine_weighted_score_matches_hand_calculation(self):
+    # so diem voi vi du tinh tay
+    def test_score(self):
         model = ItemKNNRecommender(num_neighbors=2)
-        model.fit(make_model_data())
-        similarity_to_10 = 16 / sqrt(32 * 41)
-        similarity_to_20 = 12 / sqrt(32 * 10)
-        expected = (similarity_to_10 * 5 + similarity_to_20 * 1)
-        expected /= similarity_to_10 + similarity_to_20
-        self.assertAlmostEqual(model.score(1, 30), expected)
+        model.fit(make_data())
+        similarity10 = 16 / sqrt(32 * 41)
+        similarity20 = 12 / sqrt(32 * 10)
+        want = (similarity10 * 5 + similarity20 * 1)
+        want /= similarity10 + similarity20
+        self.assertAlmostEqual(model.score(1, 30), want)
         self.assertGreater(model.score(1, 30), 1.0)
         self.assertLess(model.score(1, 30), 5.0)
 
-    def test_neighbor_count_changes_prediction(self):
+    # doi neighbor thi diem thay doi
+    def test_neighbors(self):
         model = ItemKNNRecommender(num_neighbors=1)
-        model.fit(make_model_data())
+        model.fit(make_data())
         self.assertAlmostEqual(model.score(1, 30), 1.0)
         model = ItemKNNRecommender(num_neighbors=100)
-        model.fit(make_model_data())
+        model.fit(make_data())
         self.assertGreater(model.score(1, 30), 1.0)
         for neighbors in model._neighbors.values():
             self.assertLessEqual(len(neighbors), model.num_neighbors)
 
-    def test_invalid_neighbor_counts(self):
-        for count in (0, -1, True, 1.5, "2", None, float("inf")):
+    # neighbor phai la so nguyen duong
+    def test_bad_neighbors(self):
+        for cnt in (0, -1, True, 1.5, "2", None, float("inf")):
             with self.assertRaises(InvalidRequestError):
-                ItemKNNRecommender(num_neighbors=count)
+                ItemKNNRecommender(num_neighbors=cnt)
         model = ItemKNNRecommender()
-        model.fit(make_model_data())
+        model.fit(make_data())
         model.num_neighbors = 0
         with self.assertRaises(InvalidRequestError):
-            model.fit(make_model_data())
+            model.fit(make_data())
         self.assertFalse(model.is_fitted)
 
-    def test_cold_user_cold_item_and_no_shared_history(self):
+    # khong du lich su thi tra -inf
+    def test_cold_start(self):
         model = ItemKNNRecommender()
-        model.fit(make_model_data())
+        model.fit(make_data())
         self.assertEqual(model.score(4, 30), float("-inf"))
         self.assertEqual(model.score(1, 50), float("-inf"))
         self.assertEqual(model.score(1, 40), float("-inf"))
         self.assertEqual(model.score(5, 30), float("-inf"))
 
-    def test_equal_similarity_uses_smaller_item_id(self):
-        data = make_model_data().with_interactions((
+    # giu id nho khi lay mot lang gieng
+    def test_tie_id(self):
+        data = make_data().with_interactions((
             Interaction(1, 10, 5.0),
             Interaction(1, 20, 1.0),
             Interaction(2, 10, 5.0),
@@ -344,21 +370,23 @@ class ItemKNNTests(unittest.TestCase):
         model.fit(data)
         self.assertAlmostEqual(model.score(1, 30), 5.0)
 
-    def test_interaction_order_does_not_change_scores(self):
-        data = make_model_data()
-        first_model = ItemKNNRecommender(num_neighbors=2)
-        second_model = ItemKNNRecommender(num_neighbors=2)
-        first_model.fit(data)
-        second_model.fit(data.with_interactions(tuple(reversed(data.interactions))))
+    # dao thu tu rating khong lam doi diem
+    def test_order(self):
+        data = make_data()
+        first = ItemKNNRecommender(num_neighbors=2)
+        second = ItemKNNRecommender(num_neighbors=2)
+        first.fit(data)
+        second.fit(data.with_interactions(tuple(reversed(data.interactions))))
         for user in data.users:
             for movie in data.movies:
                 self.assertEqual(
-                    first_model.score(user.user_id, movie.item_id),
-                    second_model.score(user.user_id, movie.item_id),
+                    first.score(user.user_id, movie.item_id),
+                    second.score(user.user_id, movie.item_id),
                 )
 
-    def test_refit_removes_old_similarities(self):
-        data = make_model_data()
+    # hoc lai khong dung similarity cu
+    def test_refit(self):
+        data = make_data()
         model = ItemKNNRecommender()
         model.fit(data)
         self.assertGreater(model.score(1, 30), 0)
@@ -366,12 +394,13 @@ class ItemKNNTests(unittest.TestCase):
         self.assertEqual(model.score(1, 30), float("-inf"))
         self.assertEqual(model.score(1, 20), float("-inf"))
 
-    def test_service_uses_itemknn_and_filters_unrankable_movies(self):
+    # bo phim khong cham diem duoc
+    def test_recommend(self):
         model = ItemKNNRecommender()
-        model.fit(make_model_data())
+        model.fit(make_data())
         service = RecommendationService({"itemknn": model})
-        results = service.recommend(1, 5, "itemknn")
-        self.assertEqual([entry.movie.item_id for entry in results], [30])
+        recs = service.recommend(1, 5, "itemknn")
+        self.assertEqual([entry.movie.item_id for entry in recs], [30])
         self.assertEqual(service.recommend(4, 5, "itemknn"), [])
 
 
