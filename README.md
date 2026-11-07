@@ -9,7 +9,7 @@ Object-Oriented Programming (OOP). Dự án sử dụng MovieLens để xây d�
 - Tự cài đặt hai phương pháp gợi ý: Popularity và ItemKNN.
 - Có thể mở rộng Matrix Factorization sau khi hai model chính hoàn thành.
 - Trả về danh sách Top-K phim cho một user qua cùng một Service.
-- Đánh giá bằng Recall@K và NDCG@K trên tập test.
+- Đánh giá bằng Recall@K, NDCG@K, Precision@K và MAP@K trên tập test.
 - So sánh với mô hình trong Cornac bằng cùng dữ liệu, tập ứng viên và metric.
 - Tổ chức code thành các module có API chung, unit tests và UML.
 
@@ -54,11 +54,27 @@ python -m unittest discover -s tests -v
 python -m compileall -q src tests main.py benchmarks
 ```
 
-**Trạng thái hiện tại:** repository là bộ khung OOP. Các entity,
-API chung và một phần Service đã có code và tests. Loader, splitter,
-Popularity, ItemKNN, metrics, Evaluator, CLI và Cornac benchmark đang
-được triển khai; các điểm chưa hoàn thành báo `NotImplementedError`.
-Vì vậy `python main.py` chưa chạy được luồng gợi ý đầy đủ.
+Loader, splitter, hai model, Service, metrics, Evaluator và CLI đã có
+code tích hợp. Đặt `movies.csv` và `ratings.csv` trong
+`data/ml-latest-small/`, hoặc truyền đường dẫn thư mục dataset riêng:
+
+```powershell
+python main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model popularity
+python main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model item_knn --num-neighbors 20
+```
+
+Cài dependency tùy chọn để chạy đối chứng Cornac:
+
+```powershell
+python -m pip install -e ".[benchmark]"
+python benchmarks/cornac_benchmark.py --data-dir data/ml-latest-small --top-k 10 --output experiments/results.json
+```
+
+`--mock` chỉ dùng để thử bằng dữ liệu mô phỏng. Khi đã truyền dataset
+thật, lỗi đọc dữ liệu sẽ dừng chương trình, không tự chuyển sang mock.
+Kết quả kiểm tra tích hợp và các giới hạn ở
+[Integration check](docs/integration_check.md). Cấu hình chạy thử cố
+định chưa thay thế bước chọn tham số bằng validation cho báo cáo cuối.
 
 ## Tài liệu
 
@@ -69,3 +85,4 @@ Vì vậy `python main.py` chưa chạy được luồng gợi ý đầy đủ.
 - [Coding conventions](docs/coding_conventions.md): quy ước code.
 - [Dataset choice](docs/dataset_choice.md): lựa chọn MovieLens và lưu ý
   khi mở rộng dữ liệu.
+- [Integration check](docs/integration_check.md): cách chạy, kết quả kiểm tra và điểm cần lưu ý.

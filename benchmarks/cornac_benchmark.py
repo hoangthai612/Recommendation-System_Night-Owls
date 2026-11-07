@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse
+import json
 import sys
 import time
 from collections.abc import Sequence
@@ -27,7 +28,8 @@ except ImportError:
     CornacDataset = None
 
 from cinerec.data.dataset import DatasetSplits, InteractionDataset
-from cinerec.evaluation import Evaluator, NDCGAtK, RankingMetric, RecallAtK
+from cinerec.evaluation import Evaluator, MAPAtK, NDCGAtK, PrecisionAtK, RankingMetric, RecallAtK
+from cinerec.exceptions import CineRecError
 from cinerec.models.base_recommender import BaseRecommender
 
 
@@ -41,13 +43,19 @@ class CornacRecommenderAdapter(BaseRecommender):
             )
         self.cornac_model = cornac_model
         self._cornac_train_set: CornacDataset | None = None
+        self._cached_user_idx = None
+        self._cached_scores = None
 
     def _fit_impl(self, train_data: InteractionDataset) -> None:
+        self._cached_user_idx = None
+        self._cached_scores = None
         uir_tuples = [
             (event.user_id, event.item_id, float(event.rating))
             for event in train_data.interactions
         ]
-        seed = getattr(self.cornac_model, "seed", 42)
+        seed = getattr(self.cornac_model, "seed", None)
+        if seed is None:
+            seed = 42
         self._cornac_train_set = CornacDataset.from_uir(uir_tuples, seed=seed)
         self.cornac_model.fit(self._cornac_train_set)
 
@@ -64,15 +72,11 @@ class CornacRecommenderAdapter(BaseRecommender):
         user_idx = uid_map[user_id]
         item_idx = iid_map[item_id]
 
-        try:
-            val = self.cornac_model.score(user_idx, item_idx)
-            return float(val)
-        except Exception:
-            try:
-                val = self.cornac_model.rate(user_idx, item_idx)
-                return float(val)
-            except Exception:
-                return float("-inf")
+        if self._cached_user_idx != user_idx:
+            self._cached_scores = self.cornac_model.score(user_idx)
+            self._cached_user_idx = user_idx
+
+        return float(self._cached_scores[item_idx])
 
 
 def create_mock_splits() -> DatasetSplits:
@@ -118,12 +122,46 @@ def create_mock_splits() -> DatasetSplits:
     return DatasetSplits(train=train_ds, validation=val_ds, test=test_ds)
 
 
+def evaluation_counts(splits, threshold):
+    train_seen = {}
+    train_items = set()
+    for event in splits.train.interactions:
+        train_seen.setdefault(event.user_id, set()).add(event.item_id)
+        train_items.add(event.item_id)
+
+    test_users = set()
+    eligible_users = set()
+    cold_positive_pairs = 0
+    eligible_positive_pairs = 0
+    for event in splits.test.interactions:
+        test_users.add(event.user_id)
+        if event.rating < threshold:
+            continue
+        if event.item_id not in train_items:
+            cold_positive_pairs += 1
+            continue
+        if event.user_id in train_seen and event.item_id not in train_seen[event.user_id]:
+            eligible_users.add(event.user_id)
+            eligible_positive_pairs += 1
+
+    cold_users = test_users - set(train_seen)
+    return {
+        "test_users": len(test_users),
+        "test_users_without_train_history": len(cold_users),
+        "test_users_without_eligible_positives": len(test_users - cold_users - eligible_users),
+        "evaluated_users": len(eligible_users),
+        "eligible_positive_pairs": eligible_positive_pairs,
+        "positive_pairs_excluded_cold_items": cold_positive_pairs,
+        "train_supported_items": len(train_items),
+    }
+
+
 def run_benchmark(
     splits: DatasetSplits,
     top_k_list: Sequence[int] = (5, 10),
     relevance_threshold: float = 4.0,
     include_dummy: bool = False,
-) -> None:
+) -> list[dict]:
     print("=" * 75)
     print("           CINEREC BENCHMARK: THUẬT TOÁN TỰ VIẾT vs CORNAC")
     print("=" * 75)
@@ -152,70 +190,68 @@ def run_benchmark(
     if cornac is not None:
         models["Cornac MostPop"] = CornacRecommenderAdapter(cornac.models.MostPop())
         models["Cornac ItemKNN (k=20)"] = CornacRecommenderAdapter(
-            cornac.models.ItemKNN(k=20, similarity="cosine", verbose=False)
+            cornac.models.ItemKNN(
+                k=20, similarity="cosine", mean_centered=False,
+                weighting=None, amplify=1.0, num_threads=1, verbose=False, seed=42,
+            )
         )
         models["Cornac MF"] = CornacRecommenderAdapter(
-            cornac.models.MF(k=10, max_iter=20, learning_rate=0.01, verbose=False, seed=42)
+            cornac.models.MF(k=10, max_iter=20, learning_rate=0.01,
+                             num_threads=1, verbose=False, seed=42)
         )
     else:
         print("[!] Không tìm thấy thư viện Cornac. Chỉ chạy các mô hình nội bộ.")
 
     if not models:
         print("[-] Không có mô hình nào sẵn sàng.")
-        return
+        return []
 
     evaluator = Evaluator(relevance_threshold=relevance_threshold)
-    metrics: list[RankingMetric] = [RecallAtK(), NDCGAtK()]
+    metrics: list[RankingMetric] = [RecallAtK(), NDCGAtK(), PrecisionAtK(), MAPAtK()]
 
     results: list[dict] = []
     for name, model in models.items():
         print(f"\n[*] Đang chạy: {name}...")
 
         t_start = time.perf_counter()
-        try:
-            model.fit(splits.train)
-            fit_time = time.perf_counter() - t_start
-        except NotImplementedError:
-            print(f"    -> Bỏ qua {name} vì chưa hoàn thiện _fit_impl.")
-            continue
-        except Exception as e:
-            print(f"    -> Lỗi fit {name}: {e}")
-            continue
+        model.fit(splits.train)
+        fit_time = time.perf_counter() - t_start
 
         for k in top_k_list:
             t_eval_start = time.perf_counter()
-            try:
-                scores = evaluator.evaluate(model, splits.test, metrics, top_k=k)
-                eval_time = time.perf_counter() - t_eval_start
-                results.append(
-                    {
-                        "Model": name,
-                        "Top-K": k,
-                        "Recall@K": scores.get("recall_at_k", 0.0),
-                        "NDCG@K": scores.get("ndcg_at_k", 0.0),
-                        "Fit (s)": fit_time,
-                        "Eval (s)": eval_time,
-                    }
-                )
-            except Exception as e:
-                print(f"    -> Lỗi evaluate Top-{k} cho {name}: {e}")
+            scores = evaluator.evaluate(model, splits.test, metrics, top_k=k)
+            eval_time = time.perf_counter() - t_eval_start
+            results.append(
+                {
+                    "Model": name,
+                    "Top-K": k,
+                    "Recall@K": scores["recall_at_k"],
+                    "NDCG@K": scores["ndcg_at_k"],
+                    "Precision@K": scores["precision_at_k"],
+                    "MAP@K": scores["map_at_k"],
+                    "Fit (s)": fit_time,
+                    "Eval (s)": eval_time,
+                }
+            )
 
     if not results:
         print("\n[-] Không có kết quả nào được ghi nhận.")
-        return
+        return []
 
     print("\n" + "=" * 80)
     print(
-        f"{'MÔ HÌNH':<25} | {'TOP-K':<6} | {'RECALL@K':<10} | {'NDCG@K':<10} | {'FIT(s)':<8} | {'EVAL(s)':<8}"
+        f"{'MÔ HÌNH':<25} | {'TOP-K':<6} | {'RECALL@K':<10} | {'NDCG@K':<10} | {'PREC@K':<10} | {'MAP@K':<10} | {'FIT(s)':<8} | {'EVAL(s)':<8}"
     )
     print("-" * 80)
     for r in results:
         print(
             f"{r['Model']:<25} | {r['Top-K']:<6} | "
             f"{r['Recall@K']:<10.4f} | {r['NDCG@K']:<10.4f} | "
+            f"{r['Precision@K']:<10.4f} | {r['MAP@K']:<10.4f} | "
             f"{r['Fit (s)']:<8.3f} | {r['Eval (s)']:<8.3f}"
         )
     print("=" * 80)
+    return results
 
 
 
@@ -247,6 +283,8 @@ def main() -> None:
         action="store_true",
         help="Chạy trên dữ liệu giả lập",
     )
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Ghi ket qua va cau hinh ra file JSON")
 
     args = parser.parse_args()
 
@@ -254,7 +292,6 @@ def main() -> None:
     if args.mock or args.data_dir is None:
         print("[i] Đang sử dụng dữ liệu giả lập (mock data)...")
         splits = create_mock_splits()
-        include_dummy = True
     else:
         try:
             from cinerec.data import MovieLensRepository, split_interactions
@@ -263,17 +300,41 @@ def main() -> None:
             repo = MovieLensRepository(args.data_dir)
             dataset = repo.load()
             splits = split_interactions(dataset, random_seed=42)
-        except (ImportError, NotImplementedError) as err:
-            print(f"[!] Loader/Splitter chưa hoàn thành ({err}). Tự động chuyển sang dữ liệu mock.")
-            splits = create_mock_splits()
-            include_dummy = True
+        except (CineRecError, OSError, ImportError, NotImplementedError) as err:
+            parser.error(f"Khong the tai/chia dataset that: {err}")
 
-    run_benchmark(
+    results = run_benchmark(
         splits,
         top_k_list=args.top_k,
         relevance_threshold=args.threshold,
         include_dummy=include_dummy,
     )
+    if args.output is not None:
+        report = {
+            "data_dir": str(args.data_dir) if args.data_dir is not None else None,
+            "mock": args.mock or args.data_dir is None,
+            "seed": 42,
+            "top_k": args.top_k,
+            "threshold": args.threshold,
+            "python": sys.version.split()[0],
+            "cornac": getattr(cornac, "__version__", None),
+            "train_interactions": len(splits.train.interactions),
+            "validation_interactions": len(splits.validation.interactions),
+            "test_interactions": len(splits.test.interactions),
+            "population": evaluation_counts(splits, args.threshold),
+            "model_notes": {
+                "Custom Popularity": "Dem rating train >= 4.0",
+                "Cornac MostPop": "Dem tat ca interaction train, khac cong thuc Custom Popularity",
+                "Custom ItemKNN": "Cosine rating goc, top 20 lang gieng toan cuc; thieu thong tin tra -inf",
+                "Cornac ItemKNN": "Cosine, k=20, mean_centered=False, weighting=None, amplify=1.0; dung cach score cua Cornac",
+                "Cornac MF": "k=10, max_iter=20, learning_rate=0.01, seed=42; chi la doi chung Cornac",
+            },
+            "configuration_selection": "Cau hinh co dinh de kiem tra tich hop, chua tune tren validation",
+            "results": results,
+        }
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2,
+                                         allow_nan=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

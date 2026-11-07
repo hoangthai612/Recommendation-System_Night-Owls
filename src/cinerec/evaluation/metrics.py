@@ -22,7 +22,7 @@ class RecallAtK(RankingMetric):
         return "recall_at_k"
 
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
-        if top_k <= 0:
+        if type(top_k) is not int or top_k <= 0:
             raise InvalidRequestError("Top K must be positive")
         if len(relevant_items) == 0:
             return 0.0
@@ -41,7 +41,7 @@ class NDCGAtK(RankingMetric):
         return "ndcg_at_k"
 
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
-        if top_k <= 0:
+        if type(top_k) is not int or top_k <= 0:
             raise InvalidRequestError("Top K must be positive")
         if len(relevant_items) == 0:
             return 0.0
@@ -62,7 +62,7 @@ class PrecisionAtK(RankingMetric):
         return "precision_at_k"
     
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
-        if top_k <= 0:
+        if type(top_k) is not int or top_k <= 0:
             raise InvalidRequestError("Top K must be positive")
         if len(relevant_items) == 0:
             return 0.0
@@ -77,15 +77,17 @@ class MAPAtK(RankingMetric):
         return "map_at_k"
     
     def compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float:
-        if top_k <= 0:
+        if type(top_k) is not int or top_k <= 0:
             raise InvalidRequestError("Top K must be positive")
         if len(relevant_items) == 0:
             return 0.0
         score = 0.0
         hits = 0
+        seen = set()
         for idx, item in enumerate(ranked_items[:top_k], start = 1):
-            if item in relevant_items:
+            if item in relevant_items and item not in seen:
                 hits += 1
                 score += hits / idx
+                seen.add(item)
         return score / min(len(relevant_items), top_k)
 

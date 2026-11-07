@@ -11,12 +11,11 @@ Tài liệu này ghi rõ mỗi người phụ trách file nào, cần làm gì v
   từng user được làm tròn xuống; phần còn lại là train.
 - Candidate policy đã chốt: item phải xuất hiện trong train và user chưa
   tương tác với item đó trong train.
-- Loader, splitter, Popularity, ItemKNN, Recall@K, NDCG@K, Evaluator,
-  CLI và Cornac benchmark chưa hoàn thiện. Các phần đó đang báo
-  `NotImplementedError`.
-- Bộ khung hiện có 24 tests: 20 đạt, 4 skip cho chức năng chưa làm.
-  Fake model trong tests chỉ dùng để kiểm tra API và hành vi chung,
-  không dùng làm kết quả thuật toán.
+- Loader, splitter, Popularity, ItemKNN, bốn metrics, Evaluator, CLI
+  và adapter Cornac đã có code tích hợp.
+- Số test và kết quả chạy thực tế ở [Integration check](integration_check.md).
+  Fake model trong tests chỉ kiểm tra API và hành vi chung, không dùng
+  làm kết quả đối chứng trên dataset thật.
 
 Đọc `docs/module_contracts.md` trước khi sửa public API.
 `docs/architecture.md` chứa UML; mỗi người cập nhật phần của mình.

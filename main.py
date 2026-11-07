@@ -63,7 +63,7 @@ def format_recommendations(recommendations: Sequence[Recommendation]) -> str:
     """Render a 'rank | item_id | title | score' table, or a message for an empty list."""
     
     if not recommendations:
-        return "No recommendations: this user has already seen every candidate movie."
+        return "No recommendations: no unseen candidate movies could be ranked."
     
     title_width = max(len("title"), *(len(entry.movie.title) for entry in recommendations))
     lines = [f"{'rank':>4} | {'item_id':>7} | {'title':<{title_width}} | {'score':>10}"]

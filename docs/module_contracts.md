@@ -158,7 +158,7 @@ ID lạ, cold-start, học lại, lỗi trạng thái và kiểm tra với Servi
 | `RecommendationService` | `__init__(self, models: Mapping[str, BaseRecommender]) -> None` | Tên model không rỗng; registry sao chép vào trong. Sai: `InvalidRequestError`. |
 | `RecommendationService` | `recommend(self, user_id: int, top_k: int, model_name: str) -> list[Recommendation]` | Chỉ phim **có rating trong train nhưng user chưa có interaction trong train**, giảm dần theo điểm; hòa điểm thì `item_id` tăng. Số kết quả có thể ít hơn `top_k`. |
 
-Service sở hữu quy tắc ứng viên/lọc đã xem, chọn model, ghép metadata phim và sắp thứ tự. Không tự tính điểm thuật toán. Lỗi: `InvalidRequestError` với ID/top_k sai; `UnknownModelError` với tên lạ; `ModelNotFittedError` nếu model chưa fit; `UnknownUserError` với user không trong catalog. `-inf` bị bỏ qua. `main.py` chỉ là CLI mỏng gọi loader, split, fit rồi service. Chưa có CLI hoạt động trong bộ khung.
+Service sở hữu quy tắc ứng viên/lọc đã xem, chọn model, ghép metadata phim và sắp thứ tự. Không tự tính điểm thuật toán. Lỗi: `InvalidRequestError` với ID/top_k sai; `UnknownModelError` với tên lạ; `ModelNotFittedError` nếu model chưa fit; `UnknownUserError` với user không trong catalog. `-inf` bị bỏ qua. `main.py` là CLI mỏng gọi loader, split, fit rồi Service, đã có luồng chạy từ CSV đến bảng gợi ý.
 
 ### API của Evaluation Layer (C)
 
@@ -167,6 +167,8 @@ Service sở hữu quy tắc ứng viên/lọc đã xem, chọn model, ghép met
 | `RankingMetric` | `name: str`, `compute(self, relevant_items: frozenset[int], ranked_items: Sequence[int], top_k: int) -> float` | Trừu tượng; kết quả từ 0 đến 1. |
 | `RecallAtK` | `name == "recall_at_k"`; `compute(...) -> float` | `hits@K / len(relevant_items)`. |
 | `NDCGAtK` | `name == "ndcg_at_k"`; `compute(...) -> float` | Binary DCG@K / IDCG@K; `DCG = Σ rel_i / log2(i+1)`, vị trí `i` bắt đầu từ 1. |
+| `PrecisionAtK` | `name == "precision_at_k"`; `compute(...) -> float` | Số hit khác nhau trong K vị trí đầu chia K, kể cả khi danh sách ngắn hơn K. |
+| `MAPAtK` / `MapAtK` | `name == "map_at_k"`; `compute(...) -> float` | Mỗi user trả AP@K, chia `min(len(relevant_items), top_k)`; Evaluator lấy trung bình để có MAP@K. `MapAtK` là alias của `MAPAtK`. |
 | `Evaluator` | `__init__(self, *, relevance_threshold: float = 4.0) -> None` | Rating test `>= threshold` là relevant. |
 | `Evaluator` | `evaluate(self, model: BaseRecommender, test_data: InteractionDataset, metrics: Sequence[RankingMetric], *, top_k: int) -> dict[str, float]` | Trung bình macro theo user có lịch sử train và ít nhất một relevant item hợp lệ trong test; key là `metric.name`. |
 
@@ -176,7 +178,9 @@ C cần kiểm tra `top_k > 0`, metrics không rỗng và tên không trùng, mo
 
 `benchmarks/cornac_benchmark.py` chỉ là chương trình đối chứng ngoài package model. Train Cornac trên **đúng train**, chọn cấu hình trên **đúng validation**, báo cáo cuối trên **đúng test**. Cùng catalog, ứng viên train-supported, lọc train seen, nhãn rating `>= 4`, `top_k`, user đủ điều kiện và công thức metric; nếu Cornac có cơ chế đánh giá mặc định khác thì không dùng kết quả đó để so sánh trực tiếp. Ghi phiên bản Cornac, seed, cấu hình, số user, số ứng viên và số cold item loại khỏi test. Không chỉnh sửa Cornac.
 
-C phải bọc model Cornac bằng adapter ở `benchmarks/` theo `BaseRecommender.fit/score`, rồi truyền qua **cùng `Evaluator` → `RecommendationService` → `RankingMetric.compute`** như model tự viết. Adapter chỉ chuyển ID và gọi API chấm điểm của Cornac; không đọc nhãn test để tạo điểm. Nó không nằm trong `src/cinerec/models/` và không thay thế model tự viết. Chưa có adapter trong bộ khung nên đây là hướng dẫn triển khai cho C, chưa phải tính năng đã kiểm chứng end-to-end.
+`CornacRecommenderAdapter` ở `benchmarks/` thực hiện `BaseRecommender.fit/score`, rồi đi qua **cùng `Evaluator` → `RecommendationService` → `RankingMetric.compute`** như model tự viết. Adapter chuyển ID và gọi API chấm điểm của Cornac; cache một vector điểm cho user đang xét, xóa cache khi fit lại. Không đọc nhãn test để tạo điểm và không che lỗi engine bằng điểm giả. Adapter không nằm trong `src/cinerec/models/` và không thay thế model tự viết.
+
+Benchmark có `--output` để ghi JSON cấu hình, phiên bản, population, số user/positive bị loại và kết quả bốn metrics. `--mock` được ghi rõ là dữ liệu mô phỏng; khi đã chọn dataset thật thì lỗi đọc/chia dữ liệu phải dừng, không tự chuyển sang mock. MostPop của Cornac đếm mọi interaction, khác công thức rating `>= 4` của Popularity tự viết; cần nêu khác biệt này khi phân tích, không khẳng định hai model đồng nhất. Cấu hình chạy thử cố định không phải kết quả tuning trên validation.
 
 ## 2. Ngoại lệ và quy tắc chung
 

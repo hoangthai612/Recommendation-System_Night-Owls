@@ -24,7 +24,7 @@ flowchart LR
     C -->|xếp hạng để so cùng metrics| E
 ```
 
-Mũi tên A → S biểu thị dữ liệu catalog/train được service lấy qua `model.training_data`, không phải dependency riêng đến repository. Cornac benchmark là mã chạy ngoài `src/cinerec/models`. Service hiện chỉ xét phim có ít nhất một rating trong train và user chưa xem; quy tắc này loại các phim cold trong `movies.csv`. Khi C triển khai, adapter Cornac và model tự viết đều phải đi qua cùng `Evaluator` → `RecommendationService` → `RankingMetric.compute`. Popularity và ItemKNN đã có thuật toán; adapter và Evaluator vẫn chưa được hiện thực.
+Mũi tên A → S biểu thị dữ liệu catalog/train được service lấy qua `model.training_data`, không phải dependency riêng đến repository. Cornac benchmark là mã chạy ngoài `src/cinerec/models`. Service chỉ xét phim có ít nhất một rating trong train và user chưa xem; quy tắc này loại các phim cold trong `movies.csv`. Adapter Cornac và model tự viết đi qua cùng `Evaluator` → `RecommendationService` → `RankingMetric.compute`. Loader, splitter, hai model, adapter, Evaluator và CLI đã có code tích hợp; kết quả kiểm tra ở [Integration check](integration_check.md).
 
 ## 2. UML class diagram
 
@@ -96,6 +96,12 @@ classDiagram
     class NDCGAtK {
       +compute(relevant_items, ranked_items, top_k) float
     }
+    class PrecisionAtK {
+      +compute(relevant_items, ranked_items, top_k) float
+    }
+    class MAPAtK {
+      +compute(relevant_items, ranked_items, top_k) float
+    }
     class Evaluator {
       +float relevance_threshold
       +evaluate(model, test_data, metrics, top_k) dict
@@ -109,6 +115,8 @@ classDiagram
     BaseRecommender <|-- ItemKNNRecommender
     RankingMetric <|-- RecallAtK
     RankingMetric <|-- NDCGAtK
+    RankingMetric <|-- PrecisionAtK
+    RankingMetric <|-- MAPAtK
     InteractionDataset o-- User : catalog
     InteractionDataset o-- Movie : catalog
     InteractionDataset o-- Interaction : records
@@ -180,7 +188,7 @@ classDiagram
 
 `split_interactions(dataset, validation_fraction, test_fraction, random_seed)` là hàm dùng `InteractionDataset` và tạo `DatasetSplits`.
 
-Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từng user với seed 42; số validation/test của mỗi user được làm tròn xuống, phần còn lại là train. Chi tiết thứ tự xáo trộn và xử lý user ít rating ở [API giữa các module](module_contracts.md). UML mô tả API và quan hệ lớp; hàm split vẫn chưa được hiện thực.
+Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từng user với seed 42; số validation/test của mỗi user được làm tròn xuống, phần còn lại là train. Chi tiết thứ tự xáo trộn và xử lý user ít rating ở [API giữa các module](module_contracts.md). Loader và splitter đã được gộp từ phần A.
 
 ### B — Model
 
@@ -234,6 +242,12 @@ classDiagram
     class NDCGAtK {
       +compute(relevant_items, ranked_items, top_k) float
     }
+    class PrecisionAtK {
+      +compute(relevant_items, ranked_items, top_k) float
+    }
+    class MAPAtK {
+      +compute(relevant_items, ranked_items, top_k) float
+    }
     class Evaluator {
       +float relevance_threshold
       +evaluate(model, test_data, metrics, top_k) dict
@@ -243,6 +257,8 @@ classDiagram
     }
     RankingMetric <|-- RecallAtK
     RankingMetric <|-- NDCGAtK
+    RankingMetric <|-- PrecisionAtK
+    RankingMetric <|-- MAPAtK
     Evaluator ..> RankingMetric : computes
     Evaluator ..> BaseRecommender : accepts
 ```

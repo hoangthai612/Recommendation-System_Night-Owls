@@ -66,6 +66,12 @@ class Evaluator:
 
         for user in train_seen:
             user_events = test_user_event.get(user, [])
+            if not user_events:
+                continue
+
+            recommendations = service.recommend(user, top_k, model_name)
+            movie_id_recommendations = [recommendation.movie.item_id for recommendation in recommendations]
+
             relevant_items = frozenset(
                 event.item_id for event in user_events if event.rating >= self.relevance_threshold
                 and event.item_id in train_film_id
@@ -76,9 +82,6 @@ class Evaluator:
                 continue
 
             valid_user_counts += 1
-
-            recommendations = service.recommend(user, top_k, model_name)    # list[recommendations]
-            movie_id_recommendations = [recommendation.movie.item_id for recommendation in recommendations]
 
             for metric in metrics:
                 score = metric.compute(relevant_items, movie_id_recommendations, top_k)

@@ -1,5 +1,7 @@
 from .evaluator import Evaluator
-from .metrics import NDCGAtK, RankingMetric, RecallAtK
+from .metrics import MAPAtK, NDCGAtK, PrecisionAtK, RankingMetric, RecallAtK
 
-__all__ = ["Evaluator", "NDCGAtK", "RankingMetric", "RecallAtK"]
+MapAtK = MAPAtK
+
+__all__ = ["Evaluator", "MAPAtK", "MapAtK", "NDCGAtK", "PrecisionAtK", "RankingMetric", "RecallAtK"]
 
