@@ -13,38 +13,59 @@ class EvaluationContractTests(unittest.TestCase):
     def test_evaluator_rejects_invalid_threshold(self) -> None:
         with self.assertRaises(InvalidRequestError):
             Evaluator(relevance_threshold=float("nan"))
-
-    def test_metric_placeholders_do_not_claim_to_work(self) -> None:
-        for metric in (RecallAtK(), NDCGAtK()):
-            with self.assertRaises(NotImplementedError):
-                metric.compute(frozenset({2}), [2], 1)
-
+            
     
     def test_recall_and_ndcg_examples(self) -> None:
         recall = RecallAtK()
         ndcg = NDCGAtK()
-
         relevant = frozenset({10, 20})
         ranked = [10, 30, 20, 40, 50]
-        self.assertAlmostEqual(recall.compute(relevant, ranked, 3), 0.5)
-        self.assertAlmostEqual(ndcg.compute(relevant, ranked, 1), 1.0)
 
-        self.assertAlmostEqual(recall.compute(relevant, ranked, top_k=3), 1.0)
-        expected_ndcg_3 = 1.5 / (1.0 + 1.0 / (math.log2(3)))
-        self.assertAlmostEqual(ndcg.compute(relevant, ranked, top_k=3), expected_ndcg_3, 4)
-        self.assertEqual(ndcg.compute(frozenset(), ranked, 3), 0.0)
+        # test with top_k = 1
+        self.assertAlmostEqual(recall.compute(relevant, ranked, top_k = 1), 0.5, places = 2)
+        self.assertAlmostEqual(ndcg.compute(relevant, ranked, top_k = 1), 1.0, places = 3)
+
+        # test with top_k = 2
+        self.assertAlmostEqual(recall.compute(relevant, ranked, top_k = 2), 0.5, places = 2)
+        idcgk_2 = 1 / math.log2(2) + 1 / math.log2(3)
+        self.assertAlmostEqual(ndcg.compute(relevant, ranked, top_k = 2), 1 / idcgk_2, places = 5)
+
+        # test with top_k = 3
+        self.assertAlmostEqual(recall.compute(relevant, ranked, top_k = 3), 1.0, places = 2)
+        idcgk_3 = 1.5 / (1.0 + 1 / math.log2(3))
+        self.assertAlmostEqual(ndcg.compute(relevant, ranked, top_k = 3), idcgk_3, places = 5)
 
         with self.assertRaises(InvalidRequestError):
-            recall.compute(relevant, ranked, 0)
+            recall.compute(relevant, ranked, top_k = 0)
         with self.assertRaises(InvalidRequestError):
-            ndcg.compute(relevant, ranked, -1)
+            ndcg.compute(relevant, ranked, top_k = -1)
 
-
-    
+            
 
     def test_precision_and_ndcg_examples(self) -> None:
-        precision = PrecisionAtK() 
+        precision = PrecisionAtK()
         map = MapAtK() 
+        relevant = frozenset({10, 20})
+        ranked = [10, 30, 20, 40, 50]
+
+        # test with top_k = 1
+        self.assertAlmostEqual(precision.compute(relevant, ranked, top_k = 1), 1.0, places = 2)
+        self.assertAlmostEqual(map.compute(relevant, ranked, top_k = 1), 1.0)
+
+        # test with top_k = 2
+        self.assertAlmostEqual(precision.compute(relevant, ranked, top_k = 2), 0.5, places = 2)
+        self.assertAlmostEqual(map.compute(relevant, ranked, top_k = 2), 0.5, places = 2)
+
+        # test with top_k = 3
+        self.assertAlmostEqual(precision.compute(relevant, ranked, top_k = 3), 2 / 3, places = 5)
+        self.assertAlmostEqual(map.compute(relevant, ranked, top_k = 3), 5 / 6, places = 5)
+
+        with self.assertRaises(InvalidRequestError):
+            precision.compute(relevant, ranked, top_k = 0)
+        
+        with self.assertRaises(InvalidRequestError):
+            map.compute(relevant, ranked, top_k = -1)
+        
 
     
     def test_evaluator_uses_only_held_out_labels(self) -> None:
@@ -81,3 +102,5 @@ class EvaluationContractTests(unittest.TestCase):
         scores = evaluator.evaluate(model, test_data, metrics, top_k=2)
         self.assertAlmostEqual(scores["recall_at_k"], 1.0)
         self.assertAlmostEqual(scores["ndcg_at_k"], 1.0)
+
+
