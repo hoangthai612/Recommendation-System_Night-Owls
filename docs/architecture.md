@@ -160,6 +160,8 @@ classDiagram
     class MovieLensRepository {
       +Path data_dir
       +load() InteractionDataset
+      -_load_movies(movies_path) dict
+      -_load_ratings(ratings_path, movie_catalog) tuple
     }
     class InteractionDataset {
       +tuple users
