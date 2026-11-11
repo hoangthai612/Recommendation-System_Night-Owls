@@ -1,0 +1,2 @@
+"""CineRec public package."""
+
