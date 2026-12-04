@@ -1,0 +1,56 @@
+# CineRec — tiến độ Phase 2
+
+Đọc [điểm vào Phase 2](docs/phase2/README.md). Đây là checklist triển khai;
+chữ ký hàm/file skeleton không được tính là tính năng hoàn thành.
+
+## Khung tích hợp
+
+- [x] Tạo nhánh local phase-2 từ origin/develop, giữ toàn bộ phase 1.
+- [x] Đối chiếu baseline: 96 tests OK ngày 04/12/2026.
+- [x] Viết phạm vi/API/phân công/tích hợp và vấn đề cần review.
+- [x] Tạo ProfileScorer/PreparedProfile typing contracts và skeleton MF.
+- [ ] A/B/C/D xác nhận các API v0.1 cần review.
+- [ ] Chia sẻ nhánh lên origin và mở PR/nhánh từng owner.
+
+## A — Data
+
+- [ ] MovieLens1M loader + auto detect; test latin-1/::.
+- [ ] MovieMetadata sidecar + load_movie_metadata.
+- [ ] Temporal + global ratio policies; timestamp boundaries/quantiles.
+- [ ] Giữ catalog/cold items, regression small và pickle round-trip.
+
+## B — Models
+
+- [ ] MF: ID mapping, observed-only loss, SGD, config validation, lifecycle.
+- [ ] MF fold-in + prepare_profile, không mutate model chung.
+- [ ] ItemKNN/Popularity score_profile + prepared scorer.
+- [ ] ItemKNN read-only item_neighbors; Base fit_revision.
+- [ ] Tests tính tay/config/refit/cold/empty/unsupported/profile independence.
+- [ ] Validation chọn cấu hình, train small rồi 1M, ghi loss và config.
+- [ ] Export/registry/dependency MF khi implementation thật đạt.
+
+## C — Evaluation
+
+- [ ] Fixed plan/targets/candidates/cohorts và zero-history rows.
+- [ ] Coverage, retention, ILD và undefined/status/counts.
+- [ ] Profile sparsity, masks, fold-in path, per-user reporting.
+- [ ] Chốt pure/fallback, validation-only tuning, subset 1M theo seed.
+- [ ] Elicitation evaluation và uncertainty theo phạm vi nhóm duyệt.
+
+## D — Service/demo
+
+- [ ] Model artifact + context/split policy, load/save tests.
+- [ ] Top-K tối ưu tương đương phase 1, tie-break không đổi.
+- [ ] Explicit candidate API, profile serving, fallback source counts.
+- [ ] Hỏi rating/skip/finish và selector/session theo API nhóm chốt.
+- [ ] CLI fit/recommend/evaluate/tune/compare, tương thích lệnh cũ.
+- [ ] Quyết định có UI/hybrid trong bản nộp hay không.
+
+## Tích hợp và báo cáo
+
+- [ ] Tiny end-to-end: train → hỏi/nhận rating → prepare → rank → metrics.
+- [ ] Chạy regression và test mới; lưu lệnh/kết quả thật.
+- [ ] Chạy small/1M với cấu hình đã chốt, lưu raw outputs/provenance.
+- [ ] Mỗi người viết phần report, thống nhất người tổng hợp.
+- [ ] Demo hoàn chỉnh, giới hạn, slide và luyện giải thích code.
+- [ ] Nộp 13/12, chuẩn bị thuyết trình 17/12.

@@ -1,5 +1,7 @@
 # CineRec — API chung giữa các module
 
+> Hợp đồng phase 1 bên dưới được giữ nguyên. Phần bổ sung đang review ở [API phase 2](phase2/API.md); không thay các chữ ký cũ khi chưa có PR và tests.
+
 Nhóm đã thống nhất API và các quy tắc dưới đây để A, B, C, D làm độc lập. Nếu muốn đổi tên hàm, tham số, kiểu trả về, cách tính metric hoặc quy tắc lọc ứng viên, hãy cập nhật code, docs và tests trong cùng PR để các phần liên quan review. Phần Models đã có `BaseRecommender`, `Popularity` và `ItemKNN`; các phần Data, Evaluation và CLI tiếp tục do A/C/D phụ trách.
 
 ## Quyết định đã chốt

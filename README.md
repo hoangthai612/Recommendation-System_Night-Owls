@@ -1,5 +1,7 @@
 # CineRec — Hệ thống gợi ý phim hướng đối tượng
 
+> **Phase 2:** xem [điểm bắt đầu](docs/phase2/README.md), [API](docs/phase2/API.md) và [TODO](TODO.md). Nhánh `phase-2` giữ toàn bộ phase 1; khung mới chưa phải tính năng đã triển khai.
+
 CineRec là đồ án xây dựng hệ thống gợi ý phim bằng Python theo thiết kế
 Object-Oriented Programming (OOP). Dự án sử dụng MovieLens để xây dựng,
 đánh giá và so sánh các mô hình gợi ý trên cùng một quy trình dữ liệu.

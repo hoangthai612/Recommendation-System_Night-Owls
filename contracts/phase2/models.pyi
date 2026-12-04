@@ -1,0 +1,19 @@
+from collections.abc import Mapping
+from cinerec.models.base_recommender import BaseRecommender
+from cinerec.models.profile_scorer import PreparedProfile
+
+# Additions to existing classes, NOT replacement definitions.
+class BaseAdditions:
+    @property
+    def fit_revision(self) -> int: ...
+
+class ItemKNNAdditions:
+    def item_neighbors(self, item_id: int) -> tuple[tuple[int, float], ...]: ...
+    def score_profile(self, ratings: Mapping[int, float], item_id: int) -> float: ...
+    def prepare_profile(self, ratings: Mapping[int, float]) -> PreparedProfile: ...
+
+class PopularityAdditions:
+    def score_profile(self, ratings: Mapping[int, float], item_id: int) -> float: ...
+    def prepare_profile(self, ratings: Mapping[int, float]) -> PreparedProfile: ...
+
+# MF constructor and methods: src/cinerec/models/matrix_factorization.py skeleton.
