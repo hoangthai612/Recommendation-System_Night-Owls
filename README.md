@@ -1,90 +1,217 @@
-# CineRec — Hệ thống gợi ý phim hướng đối tượng
+# CineRec — Hệ thống gợi ý phim
 
-> **Phase 2:** xem [điểm bắt đầu](docs/phase2/README.md), [API](docs/phase2/API.md) và [TODO](TODO.md). Nhánh `phase-2` giữ toàn bộ phase 1; khung mới chưa phải tính năng đã triển khai.
+CineRec là đồ án môn Lập trình hướng đối tượng của nhóm **Night Owls**.
+Hệ thống sử dụng điểm đánh giá phim để xếp hạng các phim người dùng chưa chấm,
+đồng thời cung cấp quy trình đánh giá các thuật toán trên cùng dữ liệu.
 
-CineRec là đồ án xây dựng hệ thống gợi ý phim bằng Python theo thiết kế
-Object-Oriented Programming (OOP). Dự án sử dụng MovieLens để xây dựng,
-đánh giá và so sánh các mô hình gợi ý trên cùng một quy trình dữ liệu.
+Phase 2 phát triển từ bản phase 1 của nhóm trên `main`: giữ Popularity và ItemKNN
+làm baseline, bổ sung Matrix Factorization, tiếp nhận rating mới và đánh giá
+khả năng gợi ý khi người dùng có ít lịch sử.
 
-## Mục tiêu
+[Cài đặt và chạy](#cài-đặt-và-chạy) · [Kiến trúc](#kiến-trúc) ·
+[Phát triển cùng nhóm](#phát-triển-cùng-nhóm) · [Tài liệu](#tài-liệu)
 
-- Tự cài đặt hai phương pháp gợi ý: Popularity và ItemKNN.
-- Có thể mở rộng Matrix Factorization sau khi hai model chính hoàn thành.
-- Trả về danh sách Top-K phim cho một user qua cùng một Service.
-- Đánh giá bằng Recall@K, NDCG@K, Precision@K và MAP@K trên tập test.
-- So sánh với mô hình trong Cornac bằng cùng dữ liệu, tập ứng viên và metric.
-- Tổ chức code thành các module có API chung, unit tests và UML.
+## Chức năng và tiến độ
+
+### Đã triển khai ở phase 1
+
+- Đọc và kiểm tra dữ liệu MovieLens `ml-latest-small`.
+- Chia train/validation/test theo từng user, mặc định 80/10/10 với seed 42.
+- **Popularity:** xếp hạng phim theo số lượt đánh giá từ 4 sao trở lên trong train.
+- **ItemKNN:** tìm các phim có mẫu rating tương tự, rồi dùng lịch sử của user
+  để ước tính điểm cho phim chưa chấm bằng trung bình có trọng số.
+- Trả tối đa K phim chưa được user chấm trong train; điểm cao đứng trước,
+  hòa điểm thì ưu tiên ID nhỏ hơn.
+- Đánh giá bằng Recall@K, NDCG@K, Precision@K và MAP@K; có adapter đối chứng Cornac.
+- Kiểm thử các layer và chạy gợi ý qua CLI.
+
+### Phạm vi phát triển phase 2
+
+| Hạng mục | Mục đích | Trạng thái |
+| --- | --- | --- |
+| MovieLens 1M | Thực nghiệm trên bộ rating lớn hơn, thêm loader `.dat` | Đã có đề xuất API |
+| Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã có đề xuất API |
+| Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Có skeleton, chưa có thuật toán |
+| Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | Có typing contract, chờ triển khai |
+| Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Đang thống nhất tích hợp |
+| Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã có đề xuất API |
+| Đánh giá mở rộng | Đo coverage, quality retention, độ đa dạng và tác động của thiếu lịch sử | Đã có đặc tả |
+
+Tiến độ chi tiết ở [TODO](TODO.md). Chữ ký hàm và skeleton chưa được tính là
+implementation hoàn chỉnh. Các API bổ sung đang được review tại
+[hợp đồng phase 2](docs/phase2/API.md).
 
 ## Kiến trúc
 
+CineRec tổ chức thành bốn layer với các đối tượng dữ liệu chung:
+
 ```text
-MovieLens CSV
-    → Data: load, kiểm tra, chia train/validation/test
-    → Models: fit trên train, tính ranking score
-    → Services: lọc ứng viên, trả Top-K
-    → Evaluation: tính metric và đối chứng Cornac
+MovieLens
+   │
+   ▼
+Data Layer ─────► InteractionDataset / DatasetSplits
+   │                     │
+   │ train               │ held-out ratings
+   ▼                     ▼
+Model Layer         Evaluation Layer
+   │ score               ▲
+   ▼                     │ ranking
+Service Layer ────────────┘
+   │
+   ▼
+CLI / điểm vào ứng dụng
 ```
 
-Mã nguồn ở `src/cinerec/`. `main.py` là điểm vào CLI; `tests/` chứa
-unit tests; `benchmarks/` dành cho đối chứng Cornac. API và sơ đồ lớp
-được mô tả trong [API giữa các module](docs/module_contracts.md) và
-[architecture](docs/architecture.md).
+- **Data** chịu trách nhiệm đọc, kiểm tra, chia dữ liệu và cung cấp metadata.
+- **Models** học từ train và tính điểm; không đọc nhãn test.
+- **Services** chọn ứng viên, gọi model, xếp Top-K và điều phối phản hồi người dùng.
+- **Evaluation** giữ bài kiểm tra, gọi luồng xếp hạng và tổng hợp các chỉ số.
 
-Thư viện tham khảo cho phần đối chứng: [Cornac (PreferredAI)](https://github.com/PreferredAI/cornac).
+Luồng gợi ý hiện có nhận `user_id` và `top_k`, sử dụng lịch sử rating trong train.
+Luồng profile đang phát triển sẽ nhận rating mới, chuẩn bị profile một lần,
+chấm các phim ứng viên và dùng Popularity bù khi chính sách cho phép.
 
-## Dữ liệu và quy trình đánh giá
+Với MF, **fold-in** giữ nguyên vector phim đã học và học vector user từ những
+rating vừa nhận. Nó thuộc phần triển khai phase 2, chưa có trong CLI hiện tại.
 
-Dự án bắt đầu với MovieLens `ml-latest-small`, đọc `ratings.csv` và
-`movies.csv` từ bộ dữ liệu tải riêng. Tỷ lệ train/validation/test mặc
-định là **80/10/10** với `random_seed=42`, chia theo từng user.
-Model chỉ học từ train; validation dùng để chọn cấu hình; test dùng
-để báo cáo kết quả cuối.
+## Cài đặt và chạy
 
-Chi tiết bộ dữ liệu và các quy tắc đánh giá đã chốt được ghi trong
-[dataset choice](docs/dataset_choice.md) và
-[API giữa các module](docs/module_contracts.md). Dataset không được đưa
-vào repository.
+Yêu cầu **Python 3.10+**. Chạy các lệnh sau tại thư mục gốc repository.
 
-## Cài đặt và kiểm tra
-
-Yêu cầu Python 3.10 trở lên. Tại thư mục gốc dự án:
+### 1. Tạo môi trường và cài package
 
 ```powershell
-python -m pip install -e .
-$env:PYTHONPATH = "src"
-python -m unittest discover -s tests -v
-python -m compileall -q src tests main.py benchmarks
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
 ```
 
-Loader, splitter, hai model, Service, metrics, Evaluator và CLI đã có
-code tích hợp. Đặt `movies.csv` và `ratings.csv` trong
-`data/ml-latest-small/`, hoặc truyền đường dẫn thư mục dataset riêng:
+Các ví dụ dùng Python trong môi trường ảo trên Windows. Trên Linux/macOS,
+thay bằng Python của môi trường tương ứng.
+
+### 2. Chuẩn bị dữ liệu
+
+Tải và giải nén `ml-latest-small`, rồi đặt các file như sau:
+
+```text
+data/
+  ml-latest-small/
+    movies.csv
+    ratings.csv
+```
+
+Dataset được tải riêng, không nằm trong repository. Có thể truyền đường dẫn
+thư mục dataset khác qua `--data-dir`. Xem [thông tin dữ liệu](docs/dataset_choice.md).
+Bộ `ml-1m` dùng `.dat` và cần loader phase 2; chưa dùng trực tiếp với loader CSV cũ.
+
+### 3. Chạy gợi ý
+
+Các lệnh dưới đây sử dụng chức năng phase 1 đã triển khai:
 
 ```powershell
-python main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model popularity
-python main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model item_knn --num-neighbors 20
+.\.venv\Scripts\python.exe main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model popularity
+.\.venv\Scripts\python.exe main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model item_knn --num-neighbors 20
 ```
 
-Cài dependency tùy chọn để chạy đối chứng Cornac:
+`top_k` là số kết quả tối đa; `num_neighbors` là số láng giềng mỗi phim giữ khi
+fit ItemKNN. Hai tham số có ý nghĩa riêng. ItemKNN có thể trả ít hơn K phim nếu
+không đủ cơ sở tính điểm; luồng phase 1 chưa tự động fallback sang Popularity.
+
+MF, hỏi đáp và các subcommand CLI mới sẽ có hướng dẫn chạy khi implementation
+và kiểm thử tích hợp hoàn tất; không dùng skeleton để báo kết quả thực nghiệm.
+
+### 4. Chạy kiểm thử
 
 ```powershell
-python -m pip install -e ".[benchmark]"
-python benchmarks/cornac_benchmark.py --data-dir data/ml-latest-small --top-k 10 --output experiments/results.json
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-`--mock` chỉ dùng để thử bằng dữ liệu mô phỏng. Khi đã truyền dataset
-thật, lỗi đọc dữ liệu sẽ dừng chương trình, không tự chuyển sang mock.
-Kết quả kiểm tra tích hợp và các giới hạn ở
-[Integration check](docs/integration_check.md). Cấu hình chạy thử cố
-định chưa thay thế bước chọn tham số bằng validation cho báo cáo cuối.
+Khi thử trên baseline trước tích hợp phase 2, bộ test có 96 test và đạt `OK`
+ngày 04/12/2026. Sau mỗi thay đổi cần chạy lại và ghi kết quả thực tế; mốc này
+không xác nhận các tính năng mới đã được kiểm thử.
+
+### 5. Đối chứng Cornac (tùy chọn)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[benchmark]"
+.\.venv\Scripts\python.exe benchmarks/cornac_benchmark.py --data-dir data/ml-latest-small --top-k 10 --output experiments/results.json
+```
+
+Cornac nằm ở phần benchmark, không được nhập vào các model tự viết.
+
+## Đánh giá mô hình
+
+Model chỉ học từ **train**. **Validation** dùng để chọn cấu hình, **test** dùng
+để báo cáo cuối. Các model được so sánh bằng cùng protocol và tập ứng viên.
+
+Phase 2 bổ sung ba góc nhìn bên cạnh các metric ranking hiện có:
+
+- **Service Coverage@K:** tỷ lệ user đủ điều kiện nhận đủ K phim.
+- **Quality Retention:** chất lượng giữ lại khi giảm lịch sử so với full-history
+  của cùng model và cùng chính sách phục vụ.
+- **ILD@K:** mức khác nhau về thể loại trong một danh sách gợi ý.
+
+Trong thí nghiệm profile, các user mục tiêu được loại khỏi dữ liệu học cộng đồng
+trước khi fit. Model chỉ nhận phần rating được tiết lộ. Tập user, candidates và
+nhãn kiểm tra được chốt trước khi so sánh các mức lịch sử.
+
+Coverage cao không tự chứng minh cá nhân hóa tốt; danh sách đa dạng cũng cần
+đọc cùng độ phù hợp. Báo cáo phải nêu số user, trường hợp không tính được và
+số phim được bù bằng Popularity. Xem [quy tắc tích hợp](docs/phase2/API.md).
+
+## Cấu trúc repository
+
+```text
+main.py                     CLI hiện có
+src/cinerec/
+  entities/                 User, Movie, Interaction, Recommendation
+  data/                     Dataset, loader và các cách chia tập
+  models/                   Base, Popularity, ItemKNN; skeleton MF và profile contracts
+  services/                 Chọn ứng viên và xếp hạng
+  evaluation/               Metrics và evaluator
+tests/                      Kiểm thử đơn vị và tích hợp
+benchmarks/                 Adapter và đối chứng thư viện
+experiments/                Cấu hình, kết quả và ghi chú thực nghiệm
+contracts/phase2/           Chữ ký .pyi để review, không phải module runtime
+docs/phase2/                API, phân công và hướng dẫn tích hợp mới
+docs/                       Tài liệu kiến trúc và hợp đồng phase 1
+TODO.md                     Checklist công việc phase 2
+```
+
+## Phát triển cùng nhóm
+
+| Thành viên | Phụ trách |
+| --- | --- |
+| Trần Đình Khoa — A | Data Layer, entities và metadata |
+| Lê Trịnh Duy Bình — B | Model Layer, MF/fold-in và profile scoring |
+| Bùi Thiện Nhân — C | Metrics, evaluation và thực nghiệm |
+| Nguyễn Hoàng Thái — D | Service, CLI/demo và tích hợp |
+
+`phase-2` là nhánh tích hợp phần mở rộng. Mỗi người nên tạo nhánh riêng từ
+`origin/phase-2`, rồi mở pull request về `phase-2`. Ví dụ cho phần model:
+
+```powershell
+git fetch origin
+git switch -c feature/phase2-models origin/phase-2
+```
+
+Trước khi đổi API, trao đổi với người gọi hàm và cập nhật contract, code,
+test trong cùng PR. Giữ đường chạy cũ để kiểm tra regression. Dataset,
+model artifact, môi trường ảo và kết quả lớn không đưa lên Git.
 
 ## Tài liệu
 
-- [Phân công công việc](docs/team_tasks.md): file phụ trách, việc cần làm
-  và tiêu chí bàn giao cho từng thành viên.
-- [API giữa các module](docs/module_contracts.md): hàm và kiểu dữ liệu chung.
-- [Architecture](docs/architecture.md): thiết kế và UML.
-- [Coding conventions](docs/coding_conventions.md): quy ước code.
-- [Dataset choice](docs/dataset_choice.md): lựa chọn MovieLens và lưu ý
-  khi mở rộng dữ liệu.
-- [Integration check](docs/integration_check.md): cách chạy, kết quả kiểm tra và điểm cần lưu ý.
+| Tài liệu | Nội dung |
+| --- | --- |
+| [Bắt đầu phase 2](docs/phase2/README.md) | Phạm vi và thứ tự đọc |
+| [API phase 2](docs/phase2/API.md) | Chữ ký, đầu vào/đầu ra, lỗi và invariants |
+| [Phân công phase 2](docs/phase2/TASKS.md) | File phụ trách, dependency và bàn giao |
+| [Hướng dẫn tích hợp](docs/phase2/INTEGRATION.md) | Luồng gọi, prepared profile và Git workflow |
+| [Quyết định cần review](docs/phase2/DECISIONS.md) | Điểm đã thống nhất và nội dung còn chờ xác nhận |
+| [Checklist](TODO.md) | Tiến độ theo từng phần |
+| [API phase 1](docs/module_contracts.md) | Hợp đồng cũ tiếp tục được sử dụng |
+| [Kiến trúc và UML](docs/architecture.md) | Thiết kế các layer |
+| [Dataset](docs/dataset_choice.md) | Nguồn và quy ước dữ liệu |
+| [Kiểm tra tích hợp](docs/integration_check.md) | Kết quả kiểm tra và giới hạn của baseline |
+| [Quy ước phát triển](docs/coding_conventions.md) | Code style và quy trình làm việc |
+
+Thư viện đối chứng: [Cornac](https://github.com/PreferredAI/cornac).
