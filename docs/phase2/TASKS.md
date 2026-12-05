@@ -5,7 +5,7 @@ nhóm coi là phân công cuối. Báo tiến độ bằng PR/test thực tế, 
 
 | Owner | File / module | Bàn giao tối thiểu |
 | --- | --- | --- |
-| A — Khoa | entities/movie_metadata.py; data/movielens_1m_loader.py; repository.py; movielens_loader.py; temporal_splitter.py; splitter.py; dataset.py; exports | load small/1M cùng dataset; metadata; split policies deterministic; tests encoding/boundaries/cold catalog/pickle |
+| A — Khoa | entities/movie_metadata.py; data/movielens_1m_loader.py; repository.py; movielens_loader.py; splitter.py; splitter_factory.py; dataset.py; exports | load small/1M cùng dataset; metadata; split policies deterministic; tests encoding/boundaries/cold catalog/pickle |
 | B — Bình | models/matrix_factorization.py; profile_scorer.py; Base/Popularity/ItemKNN; exports | MF fit/score + fold-in; profile snapshot; read-only neighbors; fit_revision; tests phép tính/lifecycle/no-mutation |
 | C — Nhân | evaluation/results.py, protocols.py, detailed_evaluator.py, coverage/diversity/retention, scenarios, runner/statistics; phase2 benchmark | plan/targets cố định, đủ zero-history rows; profile study; report per-user; chống leakage; validation tuning |
 | D — Thái | model_store.py; recommendation_service.py; profile_recommendation_service.py; selector/session/elicitation service; main.py, interactive.py | artifact, profile serving, explicit pool, fallback source counts, hỏi/skip/finish, CLI và integration |
