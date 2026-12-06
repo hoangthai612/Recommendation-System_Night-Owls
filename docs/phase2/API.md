@@ -1,4 +1,4 @@
-
+# Hợp đồng tích hợp Phase 2 — v0.1
 
 Ngày 04/12/2026. Đây là bản chuẩn bị cho A/B/C/D review, không tuyên bố cả nhóm
 đã duyệt mọi chữ ký mới. Đổi API cần sửa tài liệu, `.pyi`, implementation và test
