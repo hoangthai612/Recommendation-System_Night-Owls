@@ -1,4 +1,4 @@
-# Hợp đồng tích hợp Phase 2 — v0.1
+<img width="1165" height="87" alt="image" src="https://github.com/user-attachments/assets/efdeff24-cc1f-4593-b6ca-8ab270dafd75" /># Hợp đồng tích hợp Phase 2 — v0.1
 
 Ngày 04/12/2026. Đây là bản chuẩn bị cho A/B/C/D review, không tuyên bố cả nhóm
 đã duyệt mọi chữ ký mới. Đổi API cần sửa tài liệu, `.pyi`, implementation và test
@@ -40,7 +40,7 @@ compute_temporal_cutoffs(dataset, *, train_ratio=0.8, validation_ratio=0.1) -> t
   hợp lệ → InvalidRequestError. Không tự đẩy rating qua biên để ép đủ 80/10/10.
 - Chốt mốc bằng train/validation policy trước khi xem chất lượng test; giữ cold
   users/items trong catalog. GlobalRatio và legacy per-user là hai protocol khác.
-- `SplitterFactory.create(policy, **kwargs)` là facade đề xuất của A; policy
+- `SplitterFactory().create(policy, **kwargs)` (instance-based, tự nạp sẵn 3 policy mặc định) là facade đề xuất của A; policy
   `legacy-random|global-time|global-ratio`. A phải công bố cách xử lý timestamp
   đồng hạng/quantile và test tính xác định trước khi C dùng.
 
