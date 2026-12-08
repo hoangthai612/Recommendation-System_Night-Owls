@@ -14,8 +14,7 @@ class SplitterFactory:
         if type(policy_name) is not str or not policy_name.strip():
             raise InvalidRequestError(f"policy_name must be a non-empty string, got {policy_name}")
         if policy_name not in self._registry:
-            available_policies = tuple(sorted(self._registry.keys()))
-            supported = ", ".join(available_policies)
+            supported = ", ".join(tuple(self._registry.keys()))
             raise InvalidRequestError(f"Unknown split policy {policy_name}. Available policies: {supported}")
 
         builder = self._registry[policy_name]
