@@ -11,10 +11,12 @@ from cinerec.exceptions import (
 class BaseRecommender:
     def __init__(self):
         self._training_data = None
+        self._fit_revision = 0
         self._user_ids = set()
         self._item_ids = set()
 
     def fit(self, train_data):
+        self._fit_revision += 1
         self._training_data = None
         self._user_ids = set()
         self._item_ids = set()
@@ -63,6 +65,10 @@ class BaseRecommender:
             raise ModelNotFittedError("Model chua duoc fit")
         return self._training_data
 
+    def _get_fit_revision(self):
+        return self._fit_revision
+
+    fit_revision = property(_get_fit_revision)
     is_fitted = property(_get_is_fitted)
     training_data = property(_get_training_data)
 

@@ -21,13 +21,18 @@ chữ ký hàm/file skeleton không được tính là tính năng hoàn thành.
 
 ## B — Models
 
-- [ ] MF: ID mapping, observed-only loss, SGD, config validation, lifecycle.
-- [ ] MF fold-in + prepare_profile, không mutate model chung.
-- [ ] ItemKNN/Popularity score_profile + prepared scorer.
-- [ ] ItemKNN read-only item_neighbors; Base fit_revision.
-- [ ] Tests tính tay/config/refit/cold/empty/unsupported/profile independence.
+- [x] MF: ID mapping, observed-only loss, SGD, config validation, lifecycle.
+- [x] MF fold-in + prepare_profile, không mutate model chung.
+- [x] Popularity score_profile + prepared scorer.
+- [ ] ItemKNN score_profile + prepared scorer.
+- [x] Base fit_revision, tăng mỗi fit attempt kể cả lỗi.
+- [ ] ItemKNN read-only item_neighbors.
+- [x] MF: 20 tests tính tay/config/refit/cold/empty/unsupported/profile independence.
+- [x] Popularity: 5 profile tests; tổng suite hiện tại 121 tests pass.
+- [ ] Profile tests cho ItemKNN khi API được triển khai.
 - [ ] Validation chọn cấu hình, train small rồi 1M, ghi loss và config.
-- [ ] Export/registry/dependency MF khi implementation thật đạt.
+- [x] Export MF từ package Models; dùng Python chuẩn.
+- [ ] D tích hợp registry MF vào CLI.
 
 ## C — Evaluation
 

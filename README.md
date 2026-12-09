@@ -29,11 +29,11 @@ khả năng gợi ý khi người dùng có ít lịch sử.
 
 | Hạng mục | Mục đích | Trạng thái |
 | --- | --- | --- |
-| MovieLens 1M | Thực nghiệm trên bộ rating lớn hơn, thêm loader `.dat` | Đã có đề xuất API |
+| MovieLens 1M | Thực nghiệm trên bộ rating lớn hơn, thêm loader `.dat` | Đã tích hợp loader của Khoa; MF/Streamlit đã smoke trên 1M, chưa tune |
 | Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã có đề xuất API |
-| Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Có skeleton, chưa có thuật toán |
-| Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | Có typing contract, chờ triển khai |
-| Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Đang thống nhất tích hợp |
+| Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Đã có implementation và test MF |
+| Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | MF và Popularity đã có profile API; ItemKNN còn chờ |
+| Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Demo local có bổ sung rating cho MF/Popularity; chưa có hỏi thích nghi |
 | Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã có đề xuất API |
 | Đánh giá mở rộng | Đo coverage, quality retention, độ đa dạng và tác động của thiếu lịch sử | Đã có đặc tả |
 
@@ -165,7 +165,7 @@ main.py                     CLI hiện có
 src/cinerec/
   entities/                 User, Movie, Interaction, Recommendation
   data/                     Dataset, loader và các cách chia tập
-  models/                   Base, Popularity, ItemKNN; skeleton MF và profile contracts
+  models/                   Base, Popularity, ItemKNN; MF/fold-in và profile contracts
   services/                 Chọn ứng viên và xếp hạng
   evaluation/               Metrics và evaluator
 tests/                      Kiểm thử đơn vị và tích hợp
