@@ -170,7 +170,7 @@ def main():
             recommendations = RecommendationService({name: model}).recommend(user_id, top_k, name)
             show_results(recommendation_rows(recommendations))
             if extras:
-                st.info("ItemKNN chưa hỗ trợ rating bổ sung; kết quả này vẫn dùng lịch sử train.")
+                st.info("Model này chưa hỗ trợ rating bổ sung; kết quả vẫn dùng lịch sử train.")
         if name == "Popularity":
             st.caption("Điểm là số lượt chấm từ 4 sao trong train; không phải số sao dự đoán.")
         elif name == "MF":
@@ -202,7 +202,7 @@ def main():
         supplement = mode != "Tạo sở thích riêng"
         st.caption("Rating chỉ lưu trong phiên trình duyệt này; không sửa dữ liệu train hay model chung.")
         if not callable(getattr(model, "prepare_profile", None)):
-            st.info("Model này chưa có API profile. Chọn MF hoặc Popularity để thử.")
+            st.info("Model này chưa có API profile.")
             return
         history = base_ratings if supplement else {}
         saved = extras if supplement else {}
@@ -235,8 +235,8 @@ def main():
         full_profile.update(new_ratings)
         profile_key = (user_key, supplement, tuple(sorted(full_profile.items())), count)
         if submitted:
-            if name == "MF" and not full_profile:
-                st.warning("Hãy chấm ít nhất một phim để MF học sở thích của bạn.")
+            if name in ("MF", "ItemKNN") and not full_profile:
+                st.warning("Hãy chấm ít nhất một phim để model có thông tin về sở thích của bạn.")
                 st.session_state.pop("profile_result", None)
             else:
                 with st.spinner("Đang tính gợi ý…"):
@@ -252,6 +252,8 @@ def main():
         if name == "MF":
             st.caption("Fold-in học vector user tạm một lần; giữ nguyên vector phim và model chung.")
             st.caption("Điểm xếp hạng có thể vượt 5; không phải số sao hiển thị cho phim.")
+        elif name == "ItemKNN":
+            st.caption("Dùng rating mới với các neighbor đã học từ train; không tính lại độ giống giữa phim.")
         else:
             st.caption("Popularity không cá nhân hóa. Rating chỉ dùng để loại phim đã chấm khỏi kết quả.")
 

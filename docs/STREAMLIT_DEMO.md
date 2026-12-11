@@ -24,7 +24,7 @@ Dataset small dùng `data/ml-latest-small`. Đổi cấu hình cần bấm lại
 - Lịch sử rating: chỉ lấy train, không đưa validation/test vào dự đoán.
 - Danh mục phim: tìm kiếm tên thật từ dữ liệu.
 - Sở thích mới: API prepare_profile nếu model hỗ trợ; MF fold-in một lần rồi
-  chấm ứng viên. ItemKNN chưa có profile API sẽ hiện thông báo.
+  chấm ứng viên. ItemKNN dùng profile với graph neighbor cố định từ train.
 
 Luồng bổ sung rating: lịch sử dưới ngưỡng cấu hình (mặc định 20) sẽ được nhắc
 đánh giá thêm. Đây là ngưỡng UI, không phải ngưỡng chất lượng đã thực nghiệm.
@@ -32,7 +32,7 @@ Tab Sở thích mới mặc định kết hợp lịch sử train của user đa
 bổ sung trong phiên. Năm câu hỏi ban đầu chọn phim có nhiều lượt >=4 sao trong
 train, bỏ phim đã chấm; người dùng có thể bỏ qua hoặc tìm phim khác. Chưa có
 chiến lược hỏi thích nghi. Không tự điền rating, không lấy thêm từ validation/test.
-MF fold-in trên profile kết hợp, giữ nguyên model. Rating bổ sung chỉ tồn tại
+MF fold-in trên profile kết hợp; ItemKNN dùng rating kết hợp để chấm lại trên neighbor train, giữ nguyên model. Rating bổ sung chỉ tồn tại
 trong session, được tách theo user/dữ liệu/split. Popularity vẫn không cá nhân hóa.
 
 Popularity trả số lượt rating >=4, MF/ItemKNN trả ranking score. Không so trực tiếp

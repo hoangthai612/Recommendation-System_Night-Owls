@@ -107,7 +107,8 @@ fold-in trước/sau trên fixed protocol của C.
 
 ## Phần ngoài thay đổi này
 
-- Thuật toán ItemKNN chưa sửa; profile API ItemKNN vẫn chờ triển khai.
+- Thuật toán học neighbor ItemKNN giữ nguyên; profile API và neighbor accessor đã hoàn thiện.
+  Xem [ITEMKNN_HANDOFF.md](ITEMKNN_HANDOFF.md).
 - Popularity đã bổ sung profile API và 5 tests; tổng suite 121 tests đạt ngày 09/12/2026.
 - Demo Streamlit local đã có; xem [STREAMLIT_DEMO.md](../STREAMLIT_DEMO.md).
 - Không thay Service, CLI, evaluator, loader, split hoặc thêm NMF.
