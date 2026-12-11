@@ -1,5 +1,8 @@
+import random
+import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 
 from cinerec.data import DatasetSplits, InteractionDataset
 from cinerec.entities import Interaction, Movie, Recommendation, User
@@ -10,7 +13,15 @@ from cinerec.exceptions import (
     UnknownModelError,
     UnknownUserError,
 )
-from cinerec.services import RecommendationService
+from cinerec.models import BaseRecommender, ItemKNNRecommender, PopularityRecommender
+from cinerec.services import (
+    MODEL_ARTIFACT_FORMAT_VERSION,
+    ModelArtifact,
+    RecommendationService,
+    compute_dataset_fingerprint,
+    load_model_artifact,
+    save_model_artifact,
+)
 from tests.sample_data import FixedRecommender, tiny_dataset
 
 
@@ -264,6 +275,245 @@ class ServiceRobustnessTests(unittest.TestCase):
             with self.subTest(registry=registry):
                 with self.assertRaises(InvalidRequestError):
                     RecommendationService(registry)  # type: ignore[arg-type]
+
+
+class _DictScoreRecommender(BaseRecommender):
+    """Test helper returning caller-supplied per-(user, item) scores."""
+
+    def __init__(self, scores: dict[tuple[int, int], float]) -> None:
+        super().__init__()
+        self._scores = dict(scores)
+
+    def _train(self, train_data: InteractionDataset) -> None:
+        pass
+
+    def _get_score(self, user_id: int, item_id: int) -> float:
+        return self._scores.get((user_id, item_id), float("-inf"))
+
+
+class ServiceTopKEquivalenceTests(unittest.TestCase):
+    """Verify heapq.nlargest Top-K selection matches full sorting across tie/edge cases."""
+
+    def test_nlargest_matches_reference_sort_across_cutoffs(self) -> None:
+        rng = random.Random(42)
+        users = (User(1), User(2))
+        movies = tuple(Movie(i, f"Movie {i}") for i in range(1, 51))
+        interactions = (
+            Interaction(1, 1, 5.0),
+            Interaction(1, 2, 4.0),
+            *(Interaction(2, i, 4.0) for i in range(1, 51)),
+        )
+        dataset = InteractionDataset(users, movies, interactions)
+
+        score_pool = [float("-inf"), -2.5, 0.0, 1.0, 1.0, 2.5, 2.5, 4.25]
+        scores = {(1, m.item_id): rng.choice(score_pool) for m in movies}
+        model = _DictScoreRecommender(scores)
+        model.fit(dataset)
+        service = RecommendationService({"dict": model})
+
+        expected_all = sorted(
+            (
+                Recommendation(m, scores[(1, m.item_id)])
+                for m in movies
+                if m.item_id not in {1, 2} and scores[(1, m.item_id)] != float("-inf")
+            ),
+            key=lambda entry: (-entry.ranking_score, entry.movie.item_id),
+        )
+
+        for top_k in (1, 2, 5, 10, 1000):
+            with self.subTest(top_k=top_k):
+                self.assertEqual(service.recommend(1, top_k, "dict"), expected_all[:top_k])
+
+
+class ServiceFallbackAndHybridTests(unittest.TestCase):
+    """Extension 3: cold-start fallback, list_models, and hybrid blending."""
+
+    def setUp(self) -> None:
+        self.users = (User(1), User(2), User(3))
+        self.movies = (
+            Movie(10, "Ten"),
+            Movie(20, "Twenty"),
+            Movie(30, "Thirty"),
+            Movie(40, "Forty"),
+        )
+        # User 3 is a registered cold user; user 1 saw 10 & 20; 30 and 40 are unseen.
+        self.dataset = InteractionDataset(
+            self.users,
+            self.movies,
+            (
+                Interaction(1, 10, 5.0),
+                Interaction(1, 20, 1.0),
+                Interaction(2, 10, 4.0),
+                Interaction(2, 30, 4.0),
+                Interaction(2, 40, 5.0),
+            ),
+        )
+
+    def test_default_fallback_validation_and_list_models(self) -> None:
+        pop = PopularityRecommender()
+        knn = ItemKNNRecommender(num_neighbors=2)
+        service = RecommendationService({"knn": knn, "pop": pop}, default_fallback="pop")
+        self.assertEqual(service.list_models(), ("knn", "pop"))
+
+        with self.assertRaises(InvalidRequestError):
+            RecommendationService({"pop": pop}, default_fallback="")
+        with self.assertRaises(UnknownModelError):
+            RecommendationService({"pop": pop}, default_fallback="missing")
+
+    def test_cold_user_fallback_fills_top_k_with_popularity(self) -> None:
+        knn = ItemKNNRecommender(num_neighbors=2)
+        pop = PopularityRecommender()
+        knn.fit(self.dataset)
+        pop.fit(self.dataset)
+
+        service = RecommendationService({"knn": knn, "pop": pop})
+        # Pure ItemKNN returns [] for cold user 3.
+        self.assertEqual(service.recommend(3, 3, "knn"), [])
+
+        # With fallback_model="pop", user 3 gets Top-3 popularity movies (10 has 2 hits >=4.0; 30 and 40 tie at 1).
+        recs = service.recommend(3, 3, "knn", fallback_model="pop")
+        self.assertEqual([r.movie.item_id for r in recs], [10, 30, 40])
+
+    def test_partial_primary_keeps_primary_first_and_no_duplicates(self) -> None:
+        primary = _DictScoreRecommender({(1, 30): 0.9})
+        fallback = _DictScoreRecommender({(1, 30): 100.0, (1, 40): 10.0})
+        primary.fit(self.dataset)
+        fallback.fit(self.dataset)
+
+        service = RecommendationService({"primary": primary, "fallback": fallback})
+        recs = service.recommend(1, 2, "primary", fallback_model="fallback")
+        # Primary item 30 must stay rank 1 even though fallback gave 30 a huge score; 40 fills slot 2.
+        self.assertEqual([(r.movie.item_id, r.ranking_score) for r in recs], [(30, 0.9), (40, 10.0)])
+
+    def test_fallback_error_cases_and_same_model_noop(self) -> None:
+        pop = PopularityRecommender()
+        unfitted = PopularityRecommender()
+        pop.fit(self.dataset)
+        service = RecommendationService({"pop": pop, "unfitted": unfitted})
+
+        # Same model as fallback is a no-op.
+        self.assertEqual(
+            [r.movie.item_id for r in service.recommend(1, 2, "pop", fallback_model="pop")],
+            [30, 40],
+        )
+        with self.assertRaises(UnknownModelError):
+            service.recommend(1, 2, "pop", fallback_model="missing")
+        with self.assertRaises(ModelNotFittedError):
+            service.recommend(1, 2, "pop", fallback_model="unfitted")
+
+        other_catalog = InteractionDataset(
+            (User(1), User(2), User(3)),
+            (Movie(10, "Ten"), Movie(20, "Twenty"), Movie(30, "Thirty"), Movie(99, "Other")),
+            (Interaction(1, 10, 5.0),),
+        )
+        unfitted.fit(other_catalog)
+        with self.assertRaises(InvalidDataError):
+            service.recommend(1, 2, "pop", fallback_model="unfitted")
+
+    def test_recommend_hybrid_minmax_and_rank_handle_scale_differences(self) -> None:
+        # Model A spans [1, 3]; Model B spans [1000, 3000] (1000x larger scale).
+        # For user 1, unseen train-supported items are 30 and 40.
+        model_a = _DictScoreRecommender({(1, 30): 3.0, (1, 40): 1.0})
+        model_b = _DictScoreRecommender({(1, 30): 1000.0, (1, 40): 3000.0})
+        model_a.fit(self.dataset)
+        model_b.fit(self.dataset)
+
+        service = RecommendationService({"a": model_a, "b": model_b})
+        # Equal weights: item 30 has minmax (1.0 + 0.0)/2 = 0.5, item 40 has (0.0 + 1.0)/2 = 0.5 -> tie-break item_id asc (30, 40).
+        recs_eq = service.recommend_hybrid(1, 2, {"a": 0.5, "b": 0.5}, normalization="minmax")
+        self.assertEqual([r.movie.item_id for r in recs_eq], [30, 40])
+        self.assertAlmostEqual(recs_eq[0].ranking_score, 0.5)
+
+        # Higher weight on b puts item 40 first under both minmax and rank normalization.
+        recs_b_minmax = service.recommend_hybrid(1, 2, {"a": 0.2, "b": 0.8}, normalization="minmax")
+        self.assertEqual([r.movie.item_id for r in recs_b_minmax], [40, 30])
+
+        recs_b_rank = service.recommend_hybrid(1, 2, {"a": 0.2, "b": 0.8}, normalization="rank")
+        self.assertEqual([r.movie.item_id for r in recs_b_rank], [40, 30])
+
+    def test_recommend_hybrid_equal_scores_and_validation(self) -> None:
+        model_a = _DictScoreRecommender({(1, 30): 5.0, (1, 40): 5.0})
+        model_a.fit(self.dataset)
+        empty_model = _DictScoreRecommender({})
+        empty_model.fit(self.dataset)
+        service = RecommendationService({"a": model_a, "empty": empty_model})
+
+        recs = service.recommend_hybrid(1, 2, {"a": 1.0, "empty": 1.0}, normalization="minmax")
+        self.assertEqual([r.movie.item_id for r in recs], [30, 40])
+        self.assertAlmostEqual(recs[0].ranking_score, 0.5)
+
+        self.assertEqual(service.recommend_hybrid(1, 2, {"empty": 1.0}), [])
+
+        with self.assertRaises(InvalidRequestError):
+            service.recommend_hybrid(1, 2, {}, normalization="minmax")
+        with self.assertRaises(InvalidRequestError):
+            service.recommend_hybrid(1, 2, {"a": 0.0})
+        with self.assertRaises(InvalidRequestError):
+            service.recommend_hybrid(1, 2, {"a": True})  # type: ignore[dict-item]
+        with self.assertRaises(InvalidRequestError):
+            service.recommend_hybrid(1, 2, {"a": 1.0}, normalization="zscore")
+        with self.assertRaises(UnknownModelError):
+            service.recommend_hybrid(1, 2, {"missing": 1.0})
+
+
+class ModelStoreTests(unittest.TestCase):
+    """Extension 1: saving and loading fitted ModelArtifacts."""
+
+    def test_save_and_load_round_trip_preserves_recommendations_and_metadata(self) -> None:
+        data = tiny_dataset()
+        pop = PopularityRecommender()
+        knn = ItemKNNRecommender(num_neighbors=2)
+        pop.fit(data)
+        knn.fit(data)
+
+        with tempfile.TemporaryDirectory() as folder:
+            for name, model, params in (
+                ("popularity", pop, {}),
+                ("item_knn", knn, {"num_neighbors": 2}),
+            ):
+                with self.subTest(model=name):
+                    before = RecommendationService({name: model}).recommend(1, 5, name)
+                    artifact = ModelArtifact.from_fitted_model(
+                        model=model,
+                        model_name=name,
+                        model_params=params,
+                        random_seed=42,
+                    )
+                    target = Path(folder) / "nested" / f"{name}.pkl"
+                    save_model_artifact(artifact, target)
+                    loaded = load_model_artifact(target)
+
+                    self.assertEqual(loaded.format_version, MODEL_ARTIFACT_FORMAT_VERSION)
+                    self.assertEqual(loaded.model_name, name)
+                    self.assertEqual(loaded.model_params, params)
+                    self.assertEqual(loaded.random_seed, 42)
+                    self.assertEqual(loaded.train_interaction_count, len(data.interactions))
+                    self.assertEqual(loaded.dataset_fingerprint, compute_dataset_fingerprint(data))
+
+                    after = RecommendationService({loaded.model_name: loaded.model}).recommend(1, 5, name)
+                    self.assertEqual(after, before)
+
+    def test_save_and_load_error_cases(self) -> None:
+        unfitted = PopularityRecommender()
+        with self.assertRaises(ModelNotFittedError):
+            ModelArtifact.from_fitted_model(model=unfitted, model_name="popularity")
+
+        with tempfile.TemporaryDirectory() as folder:
+            missing_path = Path(folder) / "does_not_exist.pkl"
+            with self.assertRaises(FileNotFoundError):
+                load_model_artifact(missing_path)
+
+            corrupt_path = Path(folder) / "corrupt.pkl"
+            corrupt_path.write_bytes(b"not a valid pickle")
+            with self.assertRaises(InvalidDataError):
+                load_model_artifact(corrupt_path)
+
+            wrong_type_path = Path(folder) / "wrong_type.pkl"
+            import pickle
+
+            wrong_type_path.write_bytes(pickle.dumps({"not": "an artifact"}))
+            with self.assertRaises(InvalidDataError):
+                load_model_artifact(wrong_type_path)
 
 
 if __name__ == "__main__":
