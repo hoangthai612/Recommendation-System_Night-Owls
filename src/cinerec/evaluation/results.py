@@ -153,5 +153,57 @@ class UserEvaluationResult:
             raise ValueError("quality_scores must be empty for quality-ineligible users")
         if not isinstance(self.ild, MetricResult):
             raise ValueError("ild must be a MetricResult")
+
+
+@dataclass(frozen = True, slots = True)
+class EvaluationRunContext:
+    run_id: str
+    protocol_name: str 
+    condition_name: str 
+    model_name: str 
+    mask_seed: int | None
+    training_seed: int | None
+    feedback_budget: int | None
+
+    
+    def __post_init__(self) -> None:
+        
+        # run_id 
+        if not isinstance(self.run_id, str) or len(self.run_id.strip()) == 0:
+            raise ValueError(f"{self.run_id} must be a non-empty string")
+
+        # protocol_name
+        if not isinstance(self.protocol_name, str) or len(self.protocol_name.strip()) == 0:
+            raise ValueError(f"{self.protocol_name} must be a non-empty string")
+        
+        # condition_name
+        if not isinstance(self.condition_name, str) or len(self.condition_name.strip()) == 0:
+            raise ValueError(f"{self.condition_name} must be a non-empty string")
+
+        # model_name
+        if not isinstance(self.model_name, str) or len(self.model_name.strip()) == 0:
+            raise ValueError(f"{self.model_name} must be a non-empty string")
+        
+        # mask_seed
+        if not isinstance(self.mask_seed, (int, type(None))) or isinstance(self.mask_seed, bool):
+            raise ValueError(f"Mask seed must be a non-negative integer")
+        if self.mask_seed:
+            if self.mask_seed < 0:
+                raise ValueError(f"Mask seed must be a non-negative integer")
+        
+        # training seed
+        if not isinstance(self.training_seed, (int, type(None))) or isinstance(self.training_seed, bool):
+            raise ValueError(f"Training seed must be a non-negative integer")
+        if self.training_seed:
+            if self.training_seed < 0:
+                raise ValueError(f"Training seed must be a non-negative integer")
+            
+
+        # feedback budget
+        if not isinstance(self.feedback_budget, (int, type(None))) or isinstance(self.feedback_budget, bool):
+            raise ValueError(f"Feedback budget must be a non-negative integer")
+        if self.feedback_budget:
+            if self.feedback_budget < 0:
+                raise ValueError(f"Feedback budget must be a non-negative integer")
         
         
