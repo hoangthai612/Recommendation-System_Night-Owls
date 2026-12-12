@@ -1,5 +1,11 @@
 from dataclasses import dataclass
 import math
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cinerec.evaluation.protocols import EvaluationPlan
 
 @dataclass(frozen = True, slots = True)
 class MetricResult:
@@ -367,4 +373,86 @@ class EvaluationRunReport:
         
             
         
+        
+
+        
+
+        
+
+
+
+
+
+
+def _freeze_manifest(value: object, ancestors: frozenset[int] = frozenset()) -> object:
+    """Copy JSON-compatible configuration so callers cannot change a report."""
+    if value is None or type(value) in (str, bool, int):
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("manifest must not contain NaN or infinity")
+        return value
+    if isinstance(value, (Mapping, list, tuple)):
+        if id(value) in ancestors:
+            raise ValueError("manifest must not contain circular references")
+        ancestors = ancestors | {id(value)}
+        if isinstance(value, Mapping):
+            if any(not isinstance(key, str) for key in value):
+                raise ValueError("manifest keys must be strings")
+            return MappingProxyType({
+                key: _freeze_manifest(item, ancestors) for key, item in value.items()
+            })
+        return tuple(_freeze_manifest(item, ancestors) for item in value)
+    raise ValueError("manifest must contain only JSON-compatible values")
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentReport:
+    """A configuration, a fixed plan and its run reports; no retention fields."""
+
+    schema_version: str
+    manifest: Mapping[str, object]
+    plan: "EvaluationPlan"
+    runs: tuple[EvaluationRunReport, ...]
+
+    def __post_init__(self) -> None:
+        from cinerec.evaluation.protocols import EvaluationPlan
+
+        if not isinstance(self.schema_version, str) or not self.schema_version.strip():
+            raise ValueError("schema_version must be a non-empty string")
+        if not isinstance(self.manifest, Mapping):
+            raise ValueError("manifest must be a mapping of configuration names to JSON values")
+        if not isinstance(self.plan, EvaluationPlan):
+            raise ValueError("plan must be an EvaluationPlan")
+        if not isinstance(self.runs, tuple) or not self.runs:
+            raise ValueError("runs must be a non-empty tuple of EvaluationRunReport objects")
+        if not all(isinstance(run, EvaluationRunReport) for run in self.runs):
+            raise ValueError("runs must contain only EvaluationRunReport objects")
+        run_ids = [run.context.run_id for run in self.runs]
+        if len(run_ids) != len(set(run_ids)):
+            raise ValueError("experiment run IDs must be unique")
+
+        specs = {spec.user_id: spec for spec in self.plan.users}
+        universe = frozenset(self.plan.universe_item_ids)
+        for run in self.runs:
+            if run.top_k != self.plan.top_k or run.relevance_threshold != self.plan.relevance_threshold:
+                raise ValueError("all runs must use the plan's top_k and relevance_threshold")
+            for field_name in ("requested_user_ids", "quality_user_ids", "service_user_ids"):
+                if set(getattr(run, field_name)) != set(getattr(self.plan, field_name)):
+                    raise ValueError(f"run {field_name} must match the fixed plan")
+            for row in run.user_results:
+                spec = specs[row.user_id]
+                candidates = universe - spec.excluded_item_ids
+                if row.candidate_count != spec.candidate_count or len(candidates) != spec.candidate_count:
+                    raise ValueError("run candidate counts must match the plan")
+                if not set(row.returned_item_ids).issubset(candidates):
+                    raise ValueError("returned items must belong to the plan's candidates")
+                if (row.initial_history_size, row.usable_history_size) != (
+                    spec.initial_history_size, spec.usable_history_size,
+                ):
+                    raise ValueError("original and usable history counts must match the plan")
+                if row.visible_history_size > row.usable_history_size:
+                    raise ValueError("visible history must not exceed usable history")
+
+        object.__setattr__(self, "manifest", _freeze_manifest(self.manifest))
         
