@@ -153,7 +153,7 @@ class UserEvaluationResult:
             raise ValueError("quality_scores must be empty for quality-ineligible users")
         if not isinstance(self.ild, MetricResult):
             raise ValueError("ild must be a MetricResult")
-
+        
 
 @dataclass(frozen = True, slots = True)
 class EvaluationRunContext:
@@ -205,5 +205,166 @@ class EvaluationRunContext:
         if self.feedback_budget:
             if self.feedback_budget < 0:
                 raise ValueError(f"Feedback budget must be a non-negative integer")
+            
+
+        
+@dataclass(frozen = True, slots = True)
+class EvaluationRunReport:
+    schema_version: str
+    context: EvaluationRunContext
+    top_k: int
+    relevance_threshold: float | int
+    requested_user_ids: tuple[int, ...]
+    quality_user_ids: tuple[int, ...]
+    service_user_ids: tuple[int, ...]
+    user_results: tuple[UserEvaluationResult, ...]
+    aggregates: tuple[MetricResult, ...]
+    population_counts: tuple[tuple[str, int], ...]
+
+
+    def __post_init__(self):
+
+        # schema version
+        if not isinstance(self.schema_version, str):
+            raise ValueError("Schema version must be a non-empty string")
+        if len(self.schema_version.strip()) == 0:
+            raise ValueError("Schema version must be a non-empty string")
+        
+
+        # context
+        if not isinstance(self.context, EvaluationRunContext):
+            raise ValueError("Context is not valid")
+        
+        # top_k
+        if not isinstance(self.top_k, int) or isinstance(self.top_k, bool):
+            raise ValueError("Top K must be a positive integer")
+        if self.top_k <= 0:
+            raise ValueError("Top K must be a positive integer")
+        
+        # relevance_threshold
+        if not isinstance(self.relevance_threshold, (float, int)) or isinstance(self.relevance_threshold, bool):
+            raise ValueError("Relevance threshold must be a finite non-negative float or integer")
+        if self.relevance_threshold < 0 or (
+            isinstance(self.relevance_threshold, float) and not math.isfinite(self.relevance_threshold)
+        ):
+            raise ValueError("Relevance threshold must be a finite non-negative float or integer")
+        
+        
+        # requested_user_ids
+        if not isinstance(self.requested_user_ids, tuple):
+            raise ValueError("requested_user_ids must be a tuple")
+        
+        if not all(isinstance(user_id, int) and not isinstance(user_id, bool) for user_id in self.requested_user_ids):
+            raise ValueError("User ID must be a positive integer")
+        if not all(user_id > 0 for user_id in self.requested_user_ids):
+            raise ValueError("User ID must be a positive integer")
+        if len(self.requested_user_ids) != len(set(self.requested_user_ids)):
+            raise ValueError("User IDs duplicate")
+        
+        requested_users = set(self.requested_user_ids)
+
+        
+
+        # quality_user_ids
+        if not isinstance(self.quality_user_ids, tuple):
+            raise ValueError("quality_user_ids must be a tuple")
+        
+        if not all(isinstance(user_id, int) and not isinstance(user_id, bool) for user_id in self.quality_user_ids):
+            raise ValueError("User ID must be a positive integer")
+        if not all(user_id > 0 for user_id in self.quality_user_ids):
+            raise ValueError("User ID must be a positive integer")
+        if len(self.quality_user_ids) != len(set(self.quality_user_ids)):
+            raise ValueError("User IDS duplicate")
+        
+        if not set(self.quality_user_ids).issubset(requested_users):
+            raise ValueError("Quality user ids not valid")
+        
+
+        # service_user_ids
+        if not isinstance(self.service_user_ids, tuple):
+            raise ValueError("service_user_ids must be a tuple")
+        
+        if not all(isinstance(user_id, int) and not isinstance(user_id, bool) for user_id in self.service_user_ids):
+            raise ValueError("User ID must be a positive integer")
+        if not all(user_id > 0 for user_id in self.service_user_ids):
+            raise ValueError("User ID must be a positive integer")
+        if len(self.service_user_ids) != len(set(self.service_user_ids)):
+            raise ValueError("User IDs duplicate")
+        
+        if not set(self.service_user_ids).issubset(requested_users):
+            raise ValueError("Service user ids not valid")
+
+
+        # user_results
+        if not isinstance(self.user_results, tuple):
+            raise ValueError("User results must be a tuple of UserEvaluationResult")
+        if not all(isinstance(user_result, UserEvaluationResult) for user_result in self.user_results):
+            raise ValueError("User results are not valid")
+        
+        row_ids = [row.user_id for row in self.user_results]
+        if len(row_ids) != len(set(row_ids)):
+            raise ValueError("Row ids are not valid")
+        if set(row_ids) != requested_users:
+            raise ValueError("Row IDs must cover exactly the requested users")
+
+        quality_users = {row.user_id for row in self.user_results if row.quality_eligible}
+        if set(self.quality_user_ids) != quality_users:
+            raise ValueError("quality_user_ids must match quality-eligible result rows")
+        service_users = {row.user_id for row in self.user_results if row.service_eligible}
+        if set(self.service_user_ids) != service_users:
+            raise ValueError("service_user_ids must match service-eligible result rows")
+
+        for row in self.user_results:
+            if row.returned_count > self.top_k:
+                raise ValueError("returned_count must not exceed report top_k")
+            eligible = row.candidate_count >= self.top_k
+            if row.service_eligible != eligible:
+                raise ValueError("service_eligible must match candidate_count >= report top_k")
+            expected_success = row.returned_count == self.top_k if eligible else None
+            if row.service_success is not expected_success:
+                raise ValueError("service_success must match whether an eligible user received top_k items")
+
+
+        # aggregates
+        if not isinstance(self.aggregates, tuple):
+            raise ValueError("Aggregates must be a tuple of MetricResult")
+        if not all(isinstance(result, MetricResult) for result in self.aggregates):
+            raise ValueError("Aggregates not valid")
+        metric_names = [result.name for result in self.aggregates]
+        if len(metric_names) != len(set(metric_names)):
+            raise ValueError("Aggregates must not contain duplicate metric names")
+        
+
+
+        # population_counts
+        if not isinstance(self.population_counts, tuple):
+            raise ValueError("Population counts must be a tuple")
+        if not all(isinstance(population_count, tuple) for population_count in self.population_counts):
+            raise ValueError("Population counts not valid")
+        
+        population_names = set()
+        expected_counts = {
+            "requested_users": len(self.requested_user_ids),
+            "quality_eligible_users": len(self.quality_user_ids),
+            "service_eligible_users": len(self.service_user_ids),
+        }
+        for population_count in self.population_counts:
+            if len(population_count) != 2:
+                raise ValueError("Population counts not valid")
+            state_user, counted_users = population_count
+
+            if not isinstance(state_user, str) or len(state_user.strip()) == 0:
+                raise ValueError("State user must be a non-empty user")
+            if not isinstance(counted_users, int) or isinstance(counted_users, bool):
+                raise ValueError("Counted users must be non-negative integers")
+            if counted_users < 0:
+                raise ValueError("Counted users must be non-negative integers")
+            if state_user in population_names:
+                raise ValueError("Population counts must not contain duplicate names")
+            population_names.add(state_user)
+            if state_user in expected_counts and counted_users != expected_counts[state_user]:
+                raise ValueError(f"{state_user} must match the number of users in its report cohort")
+        
+            
         
         
