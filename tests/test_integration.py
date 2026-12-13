@@ -1,4 +1,6 @@
+import csv
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -158,3 +160,158 @@ class BenchmarkIntegrationTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         self.assertNotIn("mock data", output.getvalue())
         self.assertIn("dataset that", error_output.getvalue())
+
+
+class CliPhase2WorkflowTests(unittest.TestCase):
+    """End-to-end CLI tests for fit, recommend (--load-model/--format/--fallback), evaluate, tune, compare."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.data_dir = self.root / "ml_small"
+        self.data_dir.mkdir()
+
+        movie_lines = ["movieId,title,genres"]
+        for mid in range(1, 13):
+            # Include a comma in one title to test CSV escaping as well.
+            title = f"Movie, Part {mid}" if mid == 1 else f"Movie {mid}"
+            movie_lines.append(f'{mid},"{title}",Drama')
+        (self.data_dir / "movies.csv").write_text("\n".join(movie_lines) + "\n", encoding="utf-8")
+
+        # 3 users x 10 ratings each -> 8 train, 1 validation, 1 test per user (seed=42).
+        # User 4 has 1 rating -> stays in train only (cold/sparse in knn if no overlap).
+        rating_lines = ["userId,movieId,rating,timestamp"]
+        ts = 1000
+        for uid in (1, 2, 3):
+            for mid in range(1, 11):
+                rating = 5.0 if mid % 2 == 0 else 4.5
+                rating_lines.append(f"{uid},{mid},{rating},{ts}")
+                ts += 1
+        rating_lines.append(f"4,12,5.0,{ts}")
+        (self.data_dir / "ratings.csv").write_text("\n".join(rating_lines) + "\n", encoding="utf-8")
+
+    def test_fit_then_recommend_with_load_model_works_with_or_without_data_dir(self) -> None:
+        model_path = self.root / "artifacts" / "knn.pkl"
+
+        fit_out = io.StringIO()
+        with redirect_stdout(fit_out):
+            code = main.run([
+                "fit", "--data-dir", str(self.data_dir),
+                "--model", "item_knn", "--num-neighbors", "2",
+                "--save-model", str(model_path),
+            ])
+        self.assertEqual(code, 0)
+        self.assertTrue(model_path.exists())
+
+        # Without --data-dir
+        rec_out_1 = io.StringIO()
+        with redirect_stdout(rec_out_1):
+            code = main.run([
+                "recommend", "--load-model", str(model_path),
+                "--user-id", "1", "--top-k", "3",
+            ])
+        self.assertEqual(code, 0)
+        self.assertIn("model: item_knn", rec_out_1.getvalue())
+
+        # With both --load-model and --data-dir -> still succeeds (ignores --data-dir)
+        rec_out_2 = io.StringIO()
+        rec_err_2 = io.StringIO()
+        with redirect_stdout(rec_out_2), redirect_stderr(rec_err_2):
+            code = main.run([
+                "recommend", "--load-model", str(model_path),
+                "--data-dir", str(self.data_dir),
+                "--user-id", "1", "--top-k", "3",
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(rec_out_2.getvalue(), rec_out_1.getvalue())
+        self.assertIn("ignoring --data-dir", rec_err_2.getvalue())
+
+        # Mismatched --model against loaded artifact -> reported error
+        err_mismatch = io.StringIO()
+        with redirect_stderr(err_mismatch):
+            code = main.run([
+                "recommend", "--load-model", str(model_path),
+                "--model", "popularity", "--user-id", "1",
+            ])
+        self.assertEqual(code, 1)
+        self.assertIn("InvalidRequestError", err_mismatch.getvalue())
+
+    def test_recommend_json_csv_and_fallback(self) -> None:
+        json_out = io.StringIO()
+        with redirect_stdout(json_out):
+            code = main.run([
+                "recommend", "--data-dir", str(self.data_dir),
+                "--user-ids", "1", "4", "--top-k", "3",
+                "--model", "item_knn", "--num-neighbors", "2",
+                "--fallback-model", "popularity", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        payload = json.loads(json_out.getvalue())
+        self.assertEqual(payload["model"], "item_knn")
+        self.assertEqual(payload["fallback_model"], "popularity")
+        self.assertEqual(len(payload["results"]), 2)
+        # User 4 only rated movie 12 (no neighbors), so fallback popularity fills 3 items.
+        self.assertEqual(len(payload["results"][1]["recommendations"]), 3)
+
+        csv_out = io.StringIO()
+        with redirect_stdout(csv_out):
+            code = main.run([
+                "recommend", "--data-dir", str(self.data_dir),
+                "--user-id", "2", "--top-k", "3",
+                "--model", "popularity", "--format", "csv",
+            ])
+        self.assertEqual(code, 0)
+        rows = list(csv.DictReader(io.StringIO(csv_out.getvalue())))
+        self.assertGreaterEqual(len(rows), 1)
+        self.assertEqual(list(rows[0].keys()), ["rank", "item_id", "title", "ranking_score"])
+
+    def test_evaluate_tune_and_compare_subcommands(self) -> None:
+        eval_json = self.root / "eval.json"
+        eval_out = io.StringIO()
+        with redirect_stdout(eval_out):
+            code = main.run([
+                "evaluate", "--data-dir", str(self.data_dir),
+                "--model", "popularity", "--split", "validation",
+                "--top-k", "3", "--format", "json", "--output", str(eval_json),
+            ])
+        self.assertEqual(code, 0)
+        self.assertTrue(eval_json.exists())
+        eval_payload = json.loads(eval_out.getvalue())
+        self.assertEqual(eval_payload["split"], "validation")
+        self.assertIn("ndcg_at_k", eval_payload["metrics"])
+
+        tune_out = io.StringIO()
+        with redirect_stdout(tune_out):
+            code = main.run([
+                "tune", "--data-dir", str(self.data_dir),
+                "--neighbors-grid", "1", "2", "--top-k", "3",
+                "--metric", "ndcg_at_k", "--eval-test", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        tune_payload = json.loads(tune_out.getvalue())
+        self.assertIn(tune_payload["best_num_neighbors"], (1, 2))
+        self.assertEqual(len(tune_payload["validation_results"]), 2)
+        self.assertIsNotNone(tune_payload["test_result"])
+
+        cmp_metrics_out = io.StringIO()
+        with redirect_stdout(cmp_metrics_out):
+            code = main.run([
+                "compare", "--data-dir", str(self.data_dir),
+                "--models", "popularity", "item_knn", "--num-neighbors", "2",
+                "--top-k", "3", "--split", "validation", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        cmp_payload = json.loads(cmp_metrics_out.getvalue())
+        self.assertEqual([r["model"] for r in cmp_payload["results"]], ["popularity", "item_knn"])
+
+        cmp_user_out = io.StringIO()
+        with redirect_stdout(cmp_user_out):
+            code = main.run([
+                "compare", "--data-dir", str(self.data_dir),
+                "--models", "popularity", "item_knn", "--num-neighbors", "2",
+                "--top-k", "3", "--user-id", "1",
+            ])
+        self.assertEqual(code, 0)
+        self.assertIn("[popularity]", cmp_user_out.getvalue())
+        self.assertIn("[item_knn]", cmp_user_out.getvalue())
