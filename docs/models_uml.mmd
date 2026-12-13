@@ -1,0 +1,108 @@
+classDiagram
+    direction TB
+    class BaseRecommender {
+      -InteractionDataset _training_data
+      -int _fit_revision
+      -set _user_ids
+      -set _item_ids
+      +bool is_fitted
+      +InteractionDataset training_data
+      +int fit_revision
+      +fit(train_data) void
+      +score(user_id, item_id) float
+      #_fit_impl(train_data) void
+      #_score_impl(user_id, item_id) float
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
+    }
+    class PopularityRecommender {
+      -dict _positive_cnt
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedPopularityProfile
+    }
+    class ItemKNNRecommender {
+      +int num_neighbors
+      -dict _user_ratings
+      -dict _item_ratings
+      -dict _item_norms
+      -dict _neighbors
+      #_train(train_data) void
+      #_build_neighbors() void
+      #_add_neighbor(heap, item_id, similarity) void
+      #_get_score(user_id, item_id) float
+      #_score_with_ratings(ratings, item_id) float
+      +item_neighbors(item_id) tuple
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedItemKNNProfile
+    }
+    class MatrixFactorizationRecommender {
+      +int num_factors
+      +int num_epochs
+      +float learning_rate
+      +float regularization
+      +int random_seed
+      +int profile_epochs
+      +float profile_learning_rate
+      -dict _user_to_index
+      -dict _item_to_index
+      -list _user_latent_factors
+      -list _movie_latent_factors
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
+      #_predict_by_index(user_index, movie_index) float
+      #_fold_in_user(ratings) list
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedMFProfile
+    }
+    class ProfileScorer {
+      <<Protocol>>
+      +score_profile(ratings, item_id) float
+    }
+    class PreparedProfileScorer {
+      <<Protocol>>
+      +prepare_profile(ratings) PreparedProfile
+    }
+    class PreparedProfile {
+      <<Protocol>>
+      +int fit_revision
+      +score(item_id) float
+    }
+    class _PreparedPopularityProfile {
+      -PopularityRecommender _model
+      -int _fit_revision
+      +int fit_revision
+      +score(item_id) float
+    }
+    class _PreparedItemKNNProfile {
+      -ItemKNNRecommender _model
+      -dict _ratings
+      -int _fit_revision
+      +int fit_revision
+      +score(item_id) float
+    }
+    class _PreparedMFProfile {
+      -MatrixFactorizationRecommender _model
+      -tuple _user_vector
+      -int _fit_revision
+      +int fit_revision
+      +score(item_id) float
+    }
+    BaseRecommender <|-- PopularityRecommender
+    PreparedProfileScorer <|.. PopularityRecommender : structural
+    PreparedProfile <|.. _PreparedPopularityProfile : structural
+    PopularityRecommender ..> _PreparedPopularityProfile : creates
+    _PreparedPopularityProfile --> PopularityRecommender : references
+    BaseRecommender <|-- ItemKNNRecommender
+    PreparedProfileScorer <|.. ItemKNNRecommender : structural
+    PreparedProfile <|.. _PreparedItemKNNProfile : structural
+    ItemKNNRecommender ..> _PreparedItemKNNProfile : creates
+    _PreparedItemKNNProfile --> ItemKNNRecommender : references
+    BaseRecommender <|-- MatrixFactorizationRecommender
+    PreparedProfileScorer <|.. MatrixFactorizationRecommender : structural
+    PreparedProfile <|.. _PreparedMFProfile : structural
+    MatrixFactorizationRecommender ..> _PreparedMFProfile : creates
+    _PreparedMFProfile --> MatrixFactorizationRecommender : references
+    ProfileScorer <|-- PreparedProfileScorer
+    PreparedProfileScorer ..> PreparedProfile : returns

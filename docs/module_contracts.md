@@ -57,7 +57,9 @@ Các bất biến bắt buộc: không để cùng cặp ở nhiều tập; mỗ
 
 `num_neighbors` là số láng giềng của ItemKNN; `top_k` ở service/evaluator là số kết quả. Không dùng một biến `k` cho cả hai. `score` không cam kết dự đoán rating 1–5 và không cần cùng thang giữa các model. Model phải định nghĩa điểm cho user có trong catalog nhưng không có lịch sử train (ví dụ fallback popularity) hoặc trả `-inf`; chính sách thực tế phải ghi trong báo cáo. Unknown user **không** được coi là user mới. B chọn công thức similarity, trọng số rating và cách tuning khi hiện thực ItemKNN; các lựa chọn đó không làm đổi API chung. B không được dùng Cornac trong `src/cinerec/models/`.
 
-`Popularity` và `ItemKNN` là hai model tự viết chính. Matrix Factorization chỉ là phần mở rộng sau khi hai model này có tests và kết quả đánh giá; nếu thêm, lớp mới phải tuân thủ cùng `BaseRecommender.fit/score` và đi qua cùng Service/Evaluator.
+Phase 1 có Popularity và ItemKNN. Phase 2 đã thêm MatrixFactorizationRecommender
+với cùng lifecycle `BaseRecommender.fit/score`; ba model dùng chung Service/Evaluator.
+MF đã có fold-in; profile API cho cả ba model được mô tả ở phần bổ sung dưới đây.
 
 #### Cách hiện thực Models của B
 
@@ -152,6 +154,38 @@ và phá hòa điểm. Không so trực tiếp giá trị điểm giữa hai mod
 Cornac cần cùng dữ liệu và công thức tương ứng, không dùng nhãn test
 để tạo điểm. Các test Models gọi qua API `fit/score`, có ví dụ tính tay,
 ID lạ, cold-start, học lại, lỗi trạng thái và kiểm tra với Service.
+
+#### Bổ sung Models phase 2 — đã triển khai
+
+| Thành phần | API bổ sung | Hành vi |
+|---|---|---|
+| BaseRecommender | `fit_revision: int` chỉ đọc | Khởi đầu 0, tăng mỗi fit attempt, kể cả lỗi. |
+| Cả ba model | `score_profile(ratings, item_id) -> float` | Chấm từ mapping rating được cung cấp, không tự ghép lịch sử ẩn hoặc sửa model chung. |
+| Cả ba model | `prepare_profile(ratings) -> PreparedProfile` | Validate/copy profile, chuẩn bị một lần rồi dùng scorer cho nhiều phim. |
+| PreparedProfile | `score(item_id) -> float`, `fit_revision: int` chỉ đọc | Snapshot của profile và model revision; refit thành công làm scorer cũ báo InvalidRequestError, model chưa fit/fit lỗi báo ModelNotFittedError. |
+| ItemKNNRecommender | `item_neighbors(item_id) -> tuple[tuple[int, float], ...]` | Neighbor từ train, cosine giảm dần, hòa ID tăng; tuple chỉ đọc. Known cold item trả tuple rỗng; ID lạ là lỗi. |
+| MatrixFactorizationRecommender | `__init__(num_factors=32, num_epochs=20, learning_rate=0.01, regularization=0.02, random_seed=42, profile_epochs=30, profile_learning_rate=0.01)` | Dot product, SGD trên rating đã biết, L2 theo từng rating; chưa có bias. |
+
+MF nhận các latent factors có dấu; không coi ô thiếu là rating 0. Fold-in chỉ học
+vector user tạm, giữ nguyên vector phim. ItemKNN profile dùng cùng công thức với
+score cũ và graph neighbor đã chọn khi fit. Popularity validate profile rồi vẫn
+trả bộ đếm train. Profile rỗng/không có tín hiệu được hỗ trợ: MF và ItemKNN trả
+`-inf`; Popularity vẫn trả counts cho phim train-supported. Unknown ID vẫn là lỗi.
+
+Mapping nhận ID phim int thuộc catalog và rating int/float dương hữu hạn, không
+nhận bool/NaN/inf. Model không ép bước sao 0.5; UI chịu trách nhiệm thang điểm
+hiển thị. Caller ghép lịch sử cũ và rating mới nếu cần, chuẩn bị profile mới sau
+mỗi lần đổi rating. Prepared object trước đó giữ snapshot riêng đến khi refit.
+
+`PreparedProfile`, `ProfileScorer`, `PreparedProfileScorer` là typing Protocol,
+không phải lớp cha bắt buộc của các model; không dùng isinstance với chúng.
+Không thêm abstract method profile vào Base. Các model chỉ tự chấm điểm,
+việc chọn ứng viên, lọc phim đã chấm, fallback và Top-K thuộc caller/service.
+
+Chi tiết: [API phase 2](phase2/API.md), [MF](phase2/MF_HANDOFF.md),
+[ItemKNN](phase2/ITEMKNN_HANDOFF.md), [UML Model](models_uml.mmd).
+NMF/BPR chưa được tích hợp vào bản chạy. Benchmark phase 2 nhận cả ba model;
+CLI legacy `main.py` hiện vẫn cần D thêm lựa chọn MF.
 
 ### API của Service Layer (D)
 

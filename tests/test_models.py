@@ -52,24 +52,20 @@ class BaseTests(unittest.TestCase):
 
         model = OldModel()
         data = tiny_dataset()
-        with self.assertRaises(ModelNotFittedError):
-            model.score(1, 2)
+        self.assertRaises(ModelNotFittedError, model.score, 1, 2)
         model.fit(data)
         self.assertTrue(model.is_fitted)
         self.assertIs(model.data, data)
         self.assertIs(model.training_data, data)
         self.assertEqual(model.score(1, 2), 2.0)
-        with self.assertRaises(UnknownUserError):
-            model.score(99, 2)
-        with self.assertRaises(UnknownItemError):
-            model.score(1, 99)
+        self.assertRaises(UnknownUserError, model.score, 99, 2)
+        self.assertRaises(UnknownItemError, model.score, 1, 99)
 
     # kiem tra truoc va sau khi hoc
     def test_fit(self):
         model = FixedRecommender()
         self.assertFalse(model.is_fitted)
-        with self.assertRaises(ModelNotFittedError):
-            model.score(1, 2)
+        self.assertRaises(ModelNotFittedError, model.score, 1, 2)
         with self.assertRaises(ModelNotFittedError):
             _ = model.training_data
 
@@ -86,18 +82,15 @@ class BaseTests(unittest.TestCase):
             model.fit(make_data())
             for user_id in (99, True, 1.0, "1", None, 0, -1):
                 with self.subTest(model=type(model).__name__, user_id=user_id):
-                    with self.assertRaises(UnknownUserError):
-                        model.score(user_id, 10)
+                    self.assertRaises(UnknownUserError, model.score, user_id, 10)
             for item_id in (99, True, 10.0, "10", None, 0, -1):
                 with self.subTest(model=type(model).__name__, item_id=item_id):
-                    with self.assertRaises(UnknownItemError):
-                        model.score(1, item_id)
+                    self.assertRaises(UnknownItemError, model.score, 1, item_id)
 
     # model chua hoc thi bao loi
     def test_before_fit(self):
         for model in (PopularityRecommender(), ItemKNNRecommender()):
-            with self.assertRaises(ModelNotFittedError):
-                model.score(1, 10)
+            self.assertRaises(ModelNotFittedError, model.score, 1, 10)
 
     # du lieu sai thi huy trang thai da hoc
     def test_bad_train(self):
@@ -105,11 +98,9 @@ class BaseTests(unittest.TestCase):
         for bad_data in (None, [], empty):
             model = PopularityRecommender()
             model.fit(tiny_dataset())
-            with self.assertRaises(InvalidDataError):
-                model.fit(bad_data)
+            self.assertRaises(InvalidDataError, model.fit, bad_data)
             self.assertFalse(model.is_fitted)
-            with self.assertRaises(ModelNotFittedError):
-                model.score(1, 1)
+            self.assertRaises(ModelNotFittedError, model.score, 1, 1)
             with self.assertRaises(ModelNotFittedError):
                 _ = model.training_data
 
@@ -126,11 +117,9 @@ class BaseTests(unittest.TestCase):
         model.fail = False
         model.fit(tiny_dataset())
         model.fail = True
-        with self.assertRaises(RuntimeError):
-            model.fit(tiny_dataset())
+        self.assertRaises(RuntimeError, model.fit, tiny_dataset())
         self.assertFalse(model.is_fitted)
-        with self.assertRaises(ModelNotFittedError):
-            model.score(1, 1)
+        self.assertRaises(ModelNotFittedError, model.score, 1, 1)
 
         model.fail = False
         model.fit(tiny_dataset())
@@ -147,8 +136,7 @@ class BaseTests(unittest.TestCase):
         model.fit(tiny_dataset())
         for value in (float("nan"), float("inf"), "1", None, True):
             model.value = value
-            with self.assertRaises(InvalidDataError):
-                model.score(1, 1)
+            self.assertRaises(InvalidDataError, model.score, 1, 1)
         model.value = float("-inf")
         self.assertEqual(model.score(1, 1), float("-inf"))
         model.value = 2
@@ -157,8 +145,7 @@ class BaseTests(unittest.TestCase):
     # model chua viet du ham thi bao loi
     def test_missing_methods(self):
         model = BaseRecommender()
-        with self.assertRaises(NotImplementedError):
-            model.fit(tiny_dataset())
+        self.assertRaises(NotImplementedError, model.fit, tiny_dataset())
         self.assertFalse(model.is_fitted)
 
         class NoScoreModel(BaseRecommender):
@@ -168,8 +155,7 @@ class BaseTests(unittest.TestCase):
 
         model = NoScoreModel()
         model.fit(tiny_dataset())
-        with self.assertRaises(NotImplementedError):
-            model.score(1, 1)
+        self.assertRaises(NotImplementedError, model.score, 1, 1)
 
     # hoc lai thi thay danh sach id
     def test_new_catalog(self):
@@ -181,10 +167,8 @@ class BaseTests(unittest.TestCase):
         for model in (PopularityRecommender(), ItemKNNRecommender()):
             model.fit(make_data())
             model.fit(data)
-            with self.assertRaises(UnknownUserError):
-                model.score(1, 200)
-            with self.assertRaises(UnknownItemError):
-                model.score(100, 10)
+            self.assertRaises(UnknownUserError, model.score, 1, 200)
+            self.assertRaises(UnknownItemError, model.score, 100, 10)
 
 
 class PopularityTests(unittest.TestCase):
@@ -339,13 +323,11 @@ class ItemKNNTests(unittest.TestCase):
     # neighbor phai la so nguyen duong
     def test_bad_neighbors(self):
         for cnt in (0, -1, True, 1.5, "2", None, float("inf")):
-            with self.assertRaises(InvalidRequestError):
-                ItemKNNRecommender(num_neighbors=cnt)
+            self.assertRaises(InvalidRequestError, ItemKNNRecommender, num_neighbors=cnt)
         model = ItemKNNRecommender()
         model.fit(make_data())
         model.num_neighbors = 0
-        with self.assertRaises(InvalidRequestError):
-            model.fit(make_data())
+        self.assertRaises(InvalidRequestError, model.fit, make_data())
         self.assertFalse(model.is_fitted)
 
     # khong du lich su thi tra -inf

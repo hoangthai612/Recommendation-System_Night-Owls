@@ -110,7 +110,6 @@ class ItemKNNRecommender(BaseRecommender):
         return self._score_with_ratings(self._user_ratings[user_id], item_id)
 
     def _score_with_ratings(self, ratings, item_id):
-        """Use train-selected neighbors with the supplied visible ratings only."""
         if item_id not in self._neighbors:
             return float("-inf")
         weighted_sum = 0.0
@@ -153,7 +152,6 @@ class ItemKNNRecommender(BaseRecommender):
         return copied_ratings
 
     def item_neighbors(self, item_id):
-        """Immutable snapshot, ordered by similarity descending then ID ascending."""
         if not self.is_fitted:
             raise ModelNotFittedError("Model chua duoc fit")
         self._check_item_id(item_id)

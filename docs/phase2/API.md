@@ -46,7 +46,9 @@ compute_temporal_cutoffs(dataset, *, train_ratio=0.8, validation_ratio=0.1) -> t
 
 ## 3. B: profile scoring chung
 
-Khung có sẵn tại `src/cinerec/models/profile_scorer.py`.
+Đã triển khai trên Popularity, ItemKNN và MF. Protocol tại
+`src/cinerec/models/profile_scorer.py`; chữ ký tham khảo tại
+`contracts/phase2/models.pyi`. UML: [Model phase 2](../models_uml.mmd).
 
 ```python
 score_profile(ratings: Mapping[int, float], item_id: int) -> float
@@ -73,8 +75,9 @@ UnknownItemError; chưa fit → ModelNotFittedError. Không sửa mapping ngư�
 - `score_profile` giữ tương thích interface C đề xuất, nhưng **D/C ưu tiên
   prepare_profile một lần cho mỗi profile/revision**, rồi gọi prepared.score
   cho mọi candidate. Không chạy SGD fold-in trong vòng lặp cho từng phim.
-- Mỗi câu trả lời mới hoặc refit làm profile chuẩn bị cũ hết hiệu lực: tạo profile
-  mới. Implementation dùng bản copy rating. Session cũ sau fit attempt phải báo
+- Khi nhận câu trả lời mới, caller cần tạo prepared profile mới để dùng rating mới;
+  prepared object cũ vẫn giữ snapshot rating/vector riêng, không tự cập nhật.
+  Refit làm prepared profile cũ hết hiệu lực. Sau fit attempt phải báo
   ModelNotFittedError nếu model chưa fit, hoặc InvalidRequestError nếu lệch revision.
 - Không chia sẻ/cập nhật vector user tạm giữa hai session. Không lưu cache profile
   không giới hạn. Bản đầu không cần cache toàn cục; giữ prepared object ở request/session.
@@ -104,14 +107,15 @@ fit thất bại → is_fitted=False, score và training_data bị chặn. Base 
 
 ## 4. MF cơ bản và fold-in
 
-Tên chung `MatrixFactorizationRecommender`, registry `mf` khi implementation đạt.
+Tên runtime `MatrixFactorizationRecommender`; demo và benchmark phase 2 đã nhận MF.
 Implementation ở `models/matrix_factorization.py` đã export từ Models; xem
 [MF_HANDOFF.md](MF_HANDOFF.md) để gọi API và biết kết quả test. CLI registry do D tích hợp.
 
-Bản cơ bản đề xuất dot product: `pred(u,i) = dot(p_u, q_i)`; loss trên observed
-train ratings với regularization L2. Không coi ô thiếu là 0 sao, không tạo toàn bộ
-ma trận dự đoán. Chi tiết loss (sum/mean, hệ số 1/2), SGD và giá trị tham số phải
-được B ghi trong docstring/test khi triển khai; không đổi công thức ngầm sau tuning.
+Điểm hiện tại là dot product: `pred(u,i) = dot(p_u, q_i)`. Mỗi rating đã biết có
+loss `0.5 * error^2 + 0.5 * regularization * (norm(user)^2 + norm(item)^2)`.
+SGD cập nhật hai vector từ giá trị trước khi sửa; L2 áp dụng theo mỗi rating.
+Không coi ô thiếu là 0 sao, không tạo toàn bộ ma trận dự đoán. Fold-in giữ nguyên
+vector phim, chỉ cập nhật vector user tạm và chỉ phạt L2 vector user đó.
 Chưa thêm bias để giữ bản đầu dễ giải thích. Nếu thêm bias, cập nhật contract version.
 
 Config gợi ý (không phải kết quả tối ưu): num_factors=32, num_epochs=20,
@@ -123,8 +127,8 @@ hoặc item không train support → score legacy `-inf`. Không dùng vector ch
 
 `fit(train_data)` không nhận validation/test. Tuner bên ngoài chọn epoch/config
 bằng validation; test chỉ chạy sau khi chốt. Log loss theo epoch có thể thêm ở
-implementation nhưng chưa là API bắt buộc. NumPy dependency chỉ thêm khi B bắt đầu
-implementation, không cần để import skeleton.
+implementation nhưng chưa là API bắt buộc. Implementation dùng list và Python
+chuẩn, không cần NumPy. NMF/BPR chưa nằm trong registry runtime.
 
 ## 5. D: candidates, profile ranking và fallback
 

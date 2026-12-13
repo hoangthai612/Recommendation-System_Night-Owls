@@ -1,4 +1,4 @@
-"""Profile scoring uses frozen train neighbors, copied ratings and fit revisions."""
+# Test rating moi: giu nguyen neighbor da hoc, khong sua du lieu chung.
 import copy
 import pickle
 import unittest
@@ -28,11 +28,14 @@ class ItemKNNProfileTests(unittest.TestCase):
 
     def test_train_profile_matches_legacy_scores(self):
         model = self.make_model()
-        for user in make_data().users:
-            ratings = {event.item_id: event.rating for event in make_data().interactions
-                       if event.user_id == user.user_id}
+        data = make_data()
+        for user in data.users:
+            ratings = {}
+            for event in data.interactions:
+                if event.user_id == user.user_id:
+                    ratings[event.item_id] = event.rating
             prepared = model.prepare_profile(ratings)
-            for movie in make_data().movies:
+            for movie in data.movies:
                 self.assertEqual(prepared.score(movie.item_id),
                                  model.score(user.user_id, movie.item_id))
 
@@ -90,35 +93,25 @@ class ItemKNNProfileTests(unittest.TestCase):
         for ratings in ([], None, {10: True}, {10: '5'}, {10: 0}, {10: -1},
                         {10: float('nan')}, {10: float('inf')}, {10: 10**400}):
             with self.subTest(ratings=ratings):
-                with self.assertRaises(InvalidDataError):
-                    model.prepare_profile(ratings)
+                self.assertRaises(InvalidDataError, model.prepare_profile, ratings)
         for ratings in ({999: 5}, {'10': 5}, {True: 5}):
-            with self.assertRaises(UnknownItemError):
-                model.prepare_profile(ratings)
+            self.assertRaises(UnknownItemError, model.prepare_profile, ratings)
         for item_id in (999, '10', True):
-            with self.assertRaises(UnknownItemError):
-                model.score_profile({}, item_id)
-            with self.assertRaises(UnknownItemError):
-                model.item_neighbors(item_id)
+            self.assertRaises(UnknownItemError, model.score_profile, {}, item_id)
+            self.assertRaises(UnknownItemError, model.item_neighbors, item_id)
 
     def test_lifecycle_and_stale_revision(self):
         model = ItemKNNRecommender()
-        with self.assertRaises(ModelNotFittedError):
-            model.prepare_profile({})
-        with self.assertRaises(ModelNotFittedError):
-            model.item_neighbors(10)
+        self.assertRaises(ModelNotFittedError, model.prepare_profile, {})
+        self.assertRaises(ModelNotFittedError, model.item_neighbors, 10)
         model.fit(make_data())
         old = model.prepare_profile({10: 5})
         model.fit(make_data())
-        with self.assertRaises(InvalidRequestError):
-            old.score(30)
+        self.assertRaises(InvalidRequestError, old.score, 30)
         current = model.prepare_profile({10: 5})
-        with self.assertRaises(InvalidDataError):
-            model.fit(None)
-        with self.assertRaises(ModelNotFittedError):
-            current.score(30)
-        with self.assertRaises(ModelNotFittedError):
-            model.item_neighbors(30)
+        self.assertRaises(InvalidDataError, model.fit, None)
+        self.assertRaises(ModelNotFittedError, current.score, 30)
+        self.assertRaises(ModelNotFittedError, model.item_neighbors, 30)
 
     def test_refit_replaces_neighbor_graph(self):
         model = self.make_model()
@@ -130,12 +123,15 @@ class ItemKNNProfileTests(unittest.TestCase):
 
     def test_numeric_overflow_raises_instead_of_returning_infinity(self):
         model = self.make_model()
-        # Three equally similar neighbors force a finite-input sum to overflow.
-        data = make_data().with_interactions(tuple(Interaction(1, item, 5.0)
-                                                  for item in (10, 20, 30, 40)))
+        # Ba neighbor co similarity = 1: cong ba rating 1e308 se tran so.
+        events = []
+        for item_id in (10, 20, 30, 40):
+            events.append(Interaction(1, item_id, 5.0))
+        data = make_data().with_interactions(tuple(events))
         model.fit(data)
-        with self.assertRaises(InvalidDataError):
-            model.score_profile({10: 1e308, 20: 1e308, 40: 1e308}, 30)
+        self.assertRaises(
+            InvalidDataError, model.score_profile, {10: 1e+308, 20: 1e+308, 40: 1e+308}, 30
+        )
 
     def test_prepared_profile_pickle_round_trip(self):
         prepared = self.make_model().prepare_profile({10: 5, 20: 1})

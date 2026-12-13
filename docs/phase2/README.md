@@ -17,19 +17,23 @@ Không đổi tên package `cinerec`, không chuyển bản cũ thành một fol
 | Phần | Phase 1 giữ lại | Phase 2 dự kiến |
 | --- | --- | --- |
 | A — Khoa | CSV small, entities, dataset, split theo user | loader 1M, metadata thể loại, temporal/global ratio split |
-| B — Bình | Base, Popularity, ItemKNN và test model | MF + fold-in; profile scoring; neighbor accessor; fit revision |
+| B — Bình | Base, Popularity, ItemKNN và test model | Đã có MF + fold-in, profile API cả 3 model, neighbor accessor, fit revision và demo local |
 | C — Nhân | 4 ranking metrics, evaluator, Cornac adapter | coverage, retention, ILD, fixed cohorts/candidates, thí nghiệm profile |
 | D — Thái | Service, CLI và integration | lưu/tải model, Top-K, fallback, CLI; phối hợp hỏi đáp |
 
 **NMF đã bỏ khỏi phạm vi.** MF không thay thế hai baseline. UI web và hybrid
 không phải điều kiện để hoàn thành MF; việc giữ UI/hybrid và ai làm cần nhóm chốt.
-Luồng nhận rating mới cho MF đã được Bình/Nhân thống nhất về hướng; API chuẩn bị
-profile trong bản này vẫn cần C/D review trước khi code tích hợp.
+API prepared profile của cả ba model đã có code/test và dùng được trong demo local.
+Caller chuẩn bị một lần cho mỗi profile rồi chấm các ứng viên; không sửa model chung.
 
-## Bàn giao MF
+## Bàn giao phần Model
 
-MF và fold-in đã có implementation và 20 test riêng. Xem [MF_HANDOFF.md](MF_HANDOFF.md)
-để gọi API và biết giới hạn đã kiểm tra. Các module phase 2 khác vẫn theo tiến độ owner.
+MF có 20 test riêng, ItemKNN profile có 13 test và Popularity profile có 5 test;
+23 test Base/Popularity/ItemKNN cũ vẫn được giữ. Các test model đã được viết gọn
+nhưng giữ nguyên ca kiểm tra. Xem [MF](MF_HANDOFF.md), [ItemKNN](ITEMKNN_HANDOFF.md),
+[API](API.md), [UML](../models_uml.mmd) và [demo](../STREAMLIT_DEMO.md).
+Chưa tune MF hoặc chốt so sánh chất lượng phase 2 trên 1M. NMF/BPR không tích hợp.
+Các phần Data/Evaluation/Service do owner tương ứng cập nhật tiến độ.
 
 ## Trạng thái khung
 

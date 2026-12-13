@@ -33,7 +33,7 @@ khả năng gợi ý khi người dùng có ít lịch sử.
 | Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã có đề xuất API |
 | Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Đã có implementation và test MF |
 | Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | MF, Popularity và ItemKNN đã có profile API; ItemKNN có neighbor chỉ đọc |
-| Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Demo local có bổ sung rating cho MF/Popularity; chưa có hỏi thích nghi |
+| Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Demo local có bổ sung rating cho cả 3 model; chưa có hỏi thích nghi |
 | Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã có đề xuất API |
 | Đánh giá mở rộng | Đo coverage, quality retention, độ đa dạng và tác động của thiếu lịch sử | Đã có đặc tả |
 

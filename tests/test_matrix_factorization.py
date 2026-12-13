@@ -1,4 +1,4 @@
-"""MF numerical checks, cold-start contracts and request-local fold-in."""
+# Test MF: train, tinh diem, fold-in va cac truong hop loi.
 import copy
 import math
 import pickle
@@ -35,16 +35,21 @@ class MatrixFactorizationTests(unittest.TestCase):
         generator = random.Random(42)
         user_vector = [generator.uniform(-0.1, 0.1) for _ in range(2)]
         movie_vector = [generator.uniform(-0.1, 0.1) for _ in range(2)]
-        error = 5.0 - sum(a*b for a, b in zip(user_vector, movie_vector))
-        expected_user = [p + 0.1*(error*q - 0.02*p)
-                         for p, q in zip(user_vector, movie_vector)]
-        expected_movie = [q + 0.1*(error*p - 0.02*q)
-                          for p, q in zip(user_vector, movie_vector)]
+        predicted = 0.0
+        for i in range(2):
+            predicted += user_vector[i] * movie_vector[i]
+        error = 5.0 - predicted
+
+        expected_user, expected_movie = [], []
+        for i in range(2):
+            user_factor = user_vector[i]
+            movie_factor = movie_vector[i]
+            expected_user.append(user_factor + 0.1 * (error * movie_factor - 0.02 * user_factor))
+            expected_movie.append(movie_factor + 0.1 * (error * user_factor - 0.02 * movie_factor))
         model.fit(self.single_rating_data())
-        for got, want in zip(model._user_latent_factors[0], expected_user):
-            self.assertAlmostEqual(got, want, places=14)
-        for got, want in zip(model._movie_latent_factors[0], expected_movie):
-            self.assertAlmostEqual(got, want, places=14)
+        for i in range(2):
+            self.assertAlmostEqual(model._user_latent_factors[0][i], expected_user[i], places=14)
+            self.assertAlmostEqual(model._movie_latent_factors[0][i], expected_movie[i], places=14)
 
     def test_training_learns_observed_rating(self):
         model = MatrixFactorizationRecommender(
@@ -56,11 +61,12 @@ class MatrixFactorizationTests(unittest.TestCase):
 
     def test_score_equals_dot_product(self):
         model = self.make_model()
-        u = model._user_to_index[1]
-        i = model._item_to_index[30]
-        want = sum(a*b for a, b in zip(
-            model._user_latent_factors[u], model._movie_latent_factors[i]))
-        self.assertEqual(model.score(1, 30), want)
+        user = model._user_latent_factors[model._user_to_index[1]]
+        movie = model._movie_latent_factors[model._item_to_index[30]]
+        expected = 0.0
+        for i in range(2):
+            expected += user[i] * movie[i]
+        self.assertEqual(model.score(1, 30), expected)
 
     def test_same_seed_and_canonical_input_order(self):
         data = make_data()
@@ -74,38 +80,39 @@ class MatrixFactorizationTests(unittest.TestCase):
 
     def test_legacy_boundary_and_cold_entities(self):
         model = MatrixFactorizationRecommender()
-        with self.assertRaises(ModelNotFittedError):
-            model.score(1, 10)
+        self.assertRaises(ModelNotFittedError, model.score, 1, 10)
         model.fit(make_data())
         self.assertEqual(model.score(4, 10), float('-inf'))
         self.assertEqual(model.score(1, 50), float('-inf'))
         for value in (True, 1.0, '1', 999, None):
             with self.subTest(user=value):
-                with self.assertRaises(UnknownUserError):
-                    model.score(value, 10)
+                self.assertRaises(UnknownUserError, model.score, value, 10)
         for value in (True, 10.0, '10', 999, None):
             with self.subTest(item=value):
-                with self.assertRaises(UnknownItemError):
-                    model.score(1, value)
+                self.assertRaises(UnknownItemError, model.score, 1, value)
 
     def test_invalid_configuration(self):
         for name in ('num_factors', 'num_epochs', 'profile_epochs'):
             for value in (0, -1, True, 1.5, None, '2'):
                 with self.subTest(name=name, value=value):
-                    with self.assertRaises(InvalidRequestError):
-                        MatrixFactorizationRecommender(**{name: value})
+                    self.assertRaises(
+                        InvalidRequestError, MatrixFactorizationRecommender, **{name: value}
+                    )
         for name in ('learning_rate', 'profile_learning_rate'):
             for value in (0, -1, True, None, '0.1', math.nan, math.inf):
                 with self.subTest(name=name, value=value):
-                    with self.assertRaises(InvalidRequestError):
-                        MatrixFactorizationRecommender(**{name: value})
+                    self.assertRaises(
+                        InvalidRequestError, MatrixFactorizationRecommender, **{name: value}
+                    )
         for value in (-1, True, None, '0.1', math.nan, math.inf):
             with self.subTest(reg=value):
-                with self.assertRaises(InvalidRequestError):
-                    MatrixFactorizationRecommender(regularization=value)
+                self.assertRaises(
+                    InvalidRequestError, MatrixFactorizationRecommender, regularization=value
+                )
         for value in (True, 1.5, None, '42'):
-            with self.assertRaises(InvalidRequestError):
-                MatrixFactorizationRecommender(random_seed=value)
+            self.assertRaises(
+                InvalidRequestError, MatrixFactorizationRecommender, random_seed=value
+            )
 
     def test_refit_resets_factors_and_catalog_support(self):
         model = self.make_model()
@@ -122,11 +129,9 @@ class MatrixFactorizationTests(unittest.TestCase):
     def test_failed_fit_invalidates_and_can_recover(self):
         model = self.make_model()
         model.num_factors = 0
-        with self.assertRaises(InvalidRequestError):
-            model.fit(make_data())
+        self.assertRaises(InvalidRequestError, model.fit, make_data())
         self.assertFalse(model.is_fitted)
-        with self.assertRaises(ModelNotFittedError):
-            model.score(1, 10)
+        self.assertRaises(ModelNotFittedError, model.score, 1, 10)
         model.num_factors = 2
         model.fit(make_data())
         self.assertTrue(math.isfinite(model.score(1, 30)))
@@ -135,8 +140,7 @@ class MatrixFactorizationTests(unittest.TestCase):
         model = MatrixFactorizationRecommender(
             num_factors=2, num_epochs=2, learning_rate=1e308,
         )
-        with self.assertRaises(InvalidDataError):
-            model.fit(self.single_rating_data())
+        self.assertRaises(InvalidDataError, model.fit, self.single_rating_data())
         self.assertFalse(model.is_fitted)
 
     def test_fold_in_one_step_math_and_fixed_movie_vectors(self):
@@ -146,12 +150,12 @@ class MatrixFactorizationTests(unittest.TestCase):
         before = copy.deepcopy(model._movie_latent_factors)
         generator = random.Random(model.random_seed)
         old_user = [generator.uniform(-0.1, 0.1) for _ in range(2)]
-        error = 5 - sum(a*b for a, b in zip(old_user, [0.4, 0.5]))
-        expected = [p + 0.1*(error*q - model.regularization*p)
-                    for p, q in zip(old_user, [0.4, 0.5])]
-        got = model._fold_in_user({10: 5.0})
-        for actual, want in zip(got, expected):
-            self.assertAlmostEqual(actual, want, places=14)
+        movie = [0.4, 0.5]
+        error = 5 - (old_user[0] * movie[0] + old_user[1] * movie[1])
+        actual = model._fold_in_user({10: 5.0})
+        for i in range(2):
+            expected = old_user[i] + 0.1 * (error * movie[i] - model.regularization * old_user[i])
+            self.assertAlmostEqual(actual[i], expected, places=14)
         self.assertEqual(before, model._movie_latent_factors)
 
     def test_profile_changes_score_and_is_request_local(self):
@@ -186,11 +190,9 @@ class MatrixFactorizationTests(unittest.TestCase):
                 prepared = model.prepare_profile(ratings)
                 self.assertEqual(prepared.score(10), float('-inf'))
                 self.assertEqual(prepared.score(50), float('-inf'))
-                with self.assertRaises(UnknownItemError):
-                    prepared.score(999)
+                self.assertRaises(UnknownItemError, prepared.score, 999)
         self.assertEqual(model.prepare_profile({10: 5}).score(50), float('-inf'))
-        with self.assertRaises(UnknownItemError):
-            model.prepare_profile({999: 5})
+        self.assertRaises(UnknownItemError, model.prepare_profile, {999: 5})
 
     def test_invalid_profile_inputs(self):
         model = self.make_model()
@@ -198,18 +200,14 @@ class MatrixFactorizationTests(unittest.TestCase):
                         {10: 0}, {10: -1}, {10: math.nan}, {10: math.inf},
                         {10: 10**1000}):
             with self.subTest(ratings=repr(ratings)[:50]):
-                with self.assertRaises(InvalidDataError):
-                    model.prepare_profile(ratings)
+                self.assertRaises(InvalidDataError, model.prepare_profile, ratings)
         for item_id in (True, 10.0, '10', -1, 999):
-            with self.assertRaises(UnknownItemError):
-                model.prepare_profile({item_id: 5})
+            self.assertRaises(UnknownItemError, model.prepare_profile, {item_id: 5})
 
     def test_profile_requires_fitted_model(self):
         model = MatrixFactorizationRecommender()
-        with self.assertRaises(ModelNotFittedError):
-            model.prepare_profile({})
-        with self.assertRaises(ModelNotFittedError):
-            model.score_profile({10: 5}, 30)
+        self.assertRaises(ModelNotFittedError, model.prepare_profile, {})
+        self.assertRaises(ModelNotFittedError, model.score_profile, {10: 5}, 30)
 
     def test_prepare_runs_fold_in_once_per_ranking(self):
         class CountingModel(MatrixFactorizationRecommender):
@@ -232,14 +230,11 @@ class MatrixFactorizationTests(unittest.TestCase):
         self.assertEqual(prepared.fit_revision, 1)
         model.fit(make_data())
         self.assertEqual(model.fit_revision, 2)
-        with self.assertRaises(InvalidRequestError):
-            prepared.score(30)
+        self.assertRaises(InvalidRequestError, prepared.score, 30)
         prepared = model.prepare_profile({10: 5})
-        with self.assertRaises(InvalidDataError):
-            model.fit(None)
+        self.assertRaises(InvalidDataError, model.fit, None)
         self.assertEqual(model.fit_revision, 3)
-        with self.assertRaises(ModelNotFittedError):
-            prepared.score(30)
+        self.assertRaises(ModelNotFittedError, prepared.score, 30)
         with self.assertRaises(AttributeError):
             model.fit_revision = 20
 
@@ -247,8 +242,7 @@ class MatrixFactorizationTests(unittest.TestCase):
         model = self.make_model(profile_learning_rate=1e308)
         before_users = copy.deepcopy(model._user_latent_factors)
         before_movies = copy.deepcopy(model._movie_latent_factors)
-        with self.assertRaises(InvalidDataError):
-            model.prepare_profile({10: 1e308})
+        self.assertRaises(InvalidDataError, model.prepare_profile, {10: 1e+308})
         self.assertTrue(model.is_fitted)
         self.assertEqual(before_users, model._user_latent_factors)
         self.assertEqual(before_movies, model._movie_latent_factors)

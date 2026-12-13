@@ -69,6 +69,7 @@ classDiagram
     class BaseRecommender {
       +bool is_fitted
       +InteractionDataset training_data
+      +int fit_revision
       +fit(train_data) void
       +score(user_id, item_id) float
       #_fit_impl(train_data) void
@@ -79,11 +80,31 @@ classDiagram
     class PopularityRecommender {
       #_train(train_data) void
       #_get_score(user_id, item_id) float
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) PreparedProfile
     }
     class ItemKNNRecommender {
       +int num_neighbors
       #_train(train_data) void
       #_get_score(user_id, item_id) float
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) PreparedProfile
+      +item_neighbors(item_id) tuple
+    }
+    class MatrixFactorizationRecommender {
+      +int num_factors
+      +int num_epochs
+      +float learning_rate
+      +float regularization
+      +int random_seed
+      +int profile_epochs
+      +float profile_learning_rate
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
+      #_predict_by_index(user_index, movie_index) float
+      #_fold_in_user(ratings) list
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedMFProfile
     }
     class RankingMetric {
       <<abstract>>
@@ -113,6 +134,7 @@ classDiagram
     DataRepository <|-- MovieLensRepository
     BaseRecommender <|-- PopularityRecommender
     BaseRecommender <|-- ItemKNNRecommender
+    BaseRecommender <|-- MatrixFactorizationRecommender
     RankingMetric <|-- RecallAtK
     RankingMetric <|-- NDCGAtK
     RankingMetric <|-- PrecisionAtK
@@ -190,17 +212,29 @@ classDiagram
 
 Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từng user với seed 42; số validation/test của mỗi user được làm tròn xuống, phần còn lại là train. Chi tiết thứ tự xáo trộn và xử lý user ít rating ở [API giữa các module](module_contracts.md). Loader và splitter đã được gộp từ phần A.
 
-### B — Model
+### B — Model (Phase 2)
 
-Base là class thông thường, không dùng `ABC` hoặc decorator. `fit()` gọi hook cũ `_fit_impl()`, mặc định chuyển tiếp sang `_train()`; `score()` gọi hook cũ `_score_impl()`, mặc định chuyển tiếp sang `_get_score()`. Model B viết thuật toán bằng tên mới, adapter và model giả C/D dùng tên cũ vẫn chạy. Nếu chưa viết hook tương ứng thì báo `NotImplementedError`. API `fit/score/is_fitted/training_data` giữ nguyên. Popularity lưu số rating tốt theo phim; ItemKNN lưu rating thưa và tối đa `num_neighbors` láng giềng mỗi phim. Công thức, ví dụ tính tay và cold-start ở [API Models](module_contracts.md).
+Ba model đang triển khai là Popularity, ItemKNN và MF. NMF/BPR chỉ là prototype
+tham khảo ngoài repo. [Mermaid source riêng](models_uml.mmd).
+
+`BaseRecommender` là class thường, không phải ABC. `fit → _fit_impl → _train`
+và `score → _score_impl → _get_score` giữ lifecycle/validation chung.
+`is_fitted`, `training_data`, `fit_revision` là property chỉ đọc; revision tăng
+mỗi fit attempt, kể cả lần lỗi. Model chỉ học từ train.
 
 ```mermaid
 classDiagram
+    direction TB
     class BaseRecommender {
-      +fit(train_data) void
-      +score(user_id, item_id) float
+      -InteractionDataset _training_data
+      -int _fit_revision
+      -set _user_ids
+      -set _item_ids
       +bool is_fitted
       +InteractionDataset training_data
+      +int fit_revision
+      +fit(train_data) void
+      +score(user_id, item_id) float
       #_fit_impl(train_data) void
       #_score_impl(user_id, item_id) float
       #_train(train_data) void
@@ -210,22 +244,137 @@ classDiagram
       -dict _positive_cnt
       #_train(train_data) void
       #_get_score(user_id, item_id) float
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedPopularityProfile
     }
     class ItemKNNRecommender {
       +int num_neighbors
       -dict _user_ratings
       -dict _item_ratings
+      -dict _item_norms
       -dict _neighbors
       #_train(train_data) void
+      #_build_neighbors() void
+      #_add_neighbor(heap, item_id, similarity) void
       #_get_score(user_id, item_id) float
+      #_score_with_ratings(ratings, item_id) float
+      +item_neighbors(item_id) tuple
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedItemKNNProfile
     }
-    class InteractionDataset {
-      +tuple interactions
+    class MatrixFactorizationRecommender {
+      +int num_factors
+      +int num_epochs
+      +float learning_rate
+      +float regularization
+      +int random_seed
+      +int profile_epochs
+      +float profile_learning_rate
+      -dict _user_to_index
+      -dict _item_to_index
+      -list _user_latent_factors
+      -list _movie_latent_factors
+      #_train(train_data) void
+      #_get_score(user_id, item_id) float
+      #_predict_by_index(user_index, movie_index) float
+      #_fold_in_user(ratings) list
+      +score_profile(ratings, item_id) float
+      +prepare_profile(ratings) _PreparedMFProfile
+    }
+    class ProfileScorer {
+      <<Protocol>>
+      +score_profile(ratings, item_id) float
+    }
+    class PreparedProfileScorer {
+      <<Protocol>>
+      +prepare_profile(ratings) PreparedProfile
+    }
+    class PreparedProfile {
+      <<Protocol>>
+      +int fit_revision
+      +score(item_id) float
+    }
+    class _PreparedPopularityProfile {
+      -PopularityRecommender _model
+      -int _fit_revision
+      +int fit_revision
+      +score(item_id) float
+    }
+    class _PreparedItemKNNProfile {
+      -ItemKNNRecommender _model
+      -dict _ratings
+      -int _fit_revision
+      +int fit_revision
+      +score(item_id) float
+    }
+    class _PreparedMFProfile {
+      -MatrixFactorizationRecommender _model
+      -tuple _user_vector
+      -int _fit_revision
+      +int fit_revision
+      +score(item_id) float
     }
     BaseRecommender <|-- PopularityRecommender
+    PreparedProfileScorer <|.. PopularityRecommender : structural
+    PreparedProfile <|.. _PreparedPopularityProfile : structural
+    PopularityRecommender ..> _PreparedPopularityProfile : creates
+    _PreparedPopularityProfile --> PopularityRecommender : references
     BaseRecommender <|-- ItemKNNRecommender
-    BaseRecommender --> InteractionDataset : uses train
+    PreparedProfileScorer <|.. ItemKNNRecommender : structural
+    PreparedProfile <|.. _PreparedItemKNNProfile : structural
+    ItemKNNRecommender ..> _PreparedItemKNNProfile : creates
+    _PreparedItemKNNProfile --> ItemKNNRecommender : references
+    BaseRecommender <|-- MatrixFactorizationRecommender
+    PreparedProfileScorer <|.. MatrixFactorizationRecommender : structural
+    PreparedProfile <|.. _PreparedMFProfile : structural
+    MatrixFactorizationRecommender ..> _PreparedMFProfile : creates
+    _PreparedMFProfile --> MatrixFactorizationRecommender : references
+    ProfileScorer <|-- PreparedProfileScorer
+    PreparedProfileScorer ..> PreparedProfile : returns
 ```
+
+- Đường kế thừa liền là kế thừa thật trong Python. Realization nét đứt có nhãn
+  `structural` là đáp ứng Protocol theo cấu trúc, không phải khai báo kế thừa trực
+  tiếp. PreparedProfileScorer thực sự kế thừa ProfileScorer. Các Protocol không
+  runtime_checkable; không kiểm tra isinstance với chúng.
+- Popularity đếm rating train >=4. Profile được validate nhưng không thay bộ đếm.
+- ItemKNN giữ rating thưa, norm và neighbor từ train. Score và profile scoring dùng
+  chung `_score_with_ratings`; không chọn lại neighbor hay tính cosine từ profile.
+  `item_neighbors` trả tuple chỉ đọc, similarity giảm dần, hòa thì ID tăng.
+- MF học vector user/phim bằng SGD trên rating đã biết. Fold-in chỉ học vector
+  user tạm, giữ nguyên vector phim và model chung. `_fold_in_user` trả list hoặc
+  None nếu không có rating được hỗ trợ; `_PreparedMFProfile._user_vector` là tuple
+  hoặc None. Điểm dot product không bị giới hạn bởi thang sao.
+- Prepared ItemKNN giữ bản copy rating; prepared MF giữ vector riêng. Các prepared
+  scorer tham chiếu model và snapshot revision. Sau refit thành công, scorer cũ
+  báo InvalidRequestError; model chưa fit hoặc fit lỗi báo ModelNotFittedError.
+- Profile API là khả năng bổ sung, không ép Base có abstract method mới. Caller
+  gọi prepare_profile một lần rồi score từng ứng viên. Luồng dưới đây là code
+  app.py hiện tại, không phải method profile mới của RecommendationService.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant A as app.py
+    participant M as Model da fit
+    participant P as PreparedProfile
+    U->>A: Rating moi
+    A->>A: Ghep lich su train va rating moi
+    A->>M: prepare_profile(ratings)
+    Note over M: Validate profile; MF fold-in user tam
+    M-->>A: Scorer gan fit_revision
+    loop Moi phim train ho tro va chua cham
+      A->>P: score(item_id)
+      P->>M: Kiem tra fitted va revision, tinh diem
+      M-->>P: ranking_score
+      P-->>A: ranking_score
+    end
+    A->>A: Bo -inf, diem giam dan, hoa ID tang, lay Top-K
+    A-->>U: Goi y moi
+```
+
+Chi tiết: [API phase 2](phase2/API.md), [MF](phase2/MF_HANDOFF.md),
+[ItemKNN](phase2/ITEMKNN_HANDOFF.md).
 
 ### C — Evaluation
 
@@ -294,5 +443,8 @@ classDiagram
 
 **Nên cải thiện trong quá trình triển khai:** A thêm test file lỗi và tỉ lệ split; B cache tập ID/ma trận trong model để tránh tính lại, nhưng không đổi API; C báo cáo số user relevant và số ứng viên; D đổi `main.py` thành CLI có thông báo lỗi hữu ích. Review chéo theo đúng phần phụ thuộc A→B/C/D, B→C/D.
 
-**Phạm vi model:** `Popularity` và `ItemKNN` là hai model tự viết chính, đều cần được kiểm chứng bằng tests và cùng quy trình đánh giá. Matrix Factorization là phần mở rộng nếu nhóm hoàn tất hai model chính; khi thêm, model này dùng cùng `BaseRecommender.fit/score`, Service và Evaluator. Giao diện web và các kiểu đánh giá bổ sung ngoài phạm vi hiện tại. Các lớp cần giữ API ổn định, quản lý trạng thái `fit()` và cho phép thay thế model/metric bằng đa hình.
+**Phạm vi model phase 2:** Popularity, ItemKNN và MF đã có lifecycle fit/score,
+profile API và prepared scorer. MF hỗ trợ fold-in, ItemKNN có accessor neighbor
+chỉ đọc. NMF/BPR chưa tích hợp. UML Model cập nhật theo code ngày 13/12/2026;
+UML riêng A/C/D giữ nguyên để owner tương ứng cập nhật.
 

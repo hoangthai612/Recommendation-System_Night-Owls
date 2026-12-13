@@ -28,10 +28,13 @@ chữ ký hàm/file skeleton không được tính là tính năng hoàn thành.
 - [x] Base fit_revision, tăng mỗi fit attempt kể cả lỗi.
 - [x] ItemKNN read-only item_neighbors.
 - [x] MF: 20 tests tính tay/config/refit/cold/empty/unsupported/profile independence.
-- [x] Popularity: 5 profile tests; tổng suite hiện tại 121 tests pass.
+- [x] Popularity: 5 profile tests, giữ nguyên cách đếm rating train >=4.
 - [x] ItemKNN: 13 tests profile/neighbor, tính tay, lifecycle, độc lập và tràn số.
 - [ ] Validation chọn cấu hình, train small rồi 1M, ghi loss và config.
 - [x] Export MF từ package Models; dùng Python chuẩn.
+- [x] Demo local: profile riêng và bổ sung rating vào lịch sử cho cả 3 model.
+- [x] Smoke MF và ItemKNN trên 1M; chưa phải kết quả tune chất lượng.
+- [x] Đồng bộ UML/contract/docs phần Model theo code phase 2.
 - [ ] D tích hợp registry MF vào CLI.
 
 ## C — Evaluation

@@ -32,25 +32,19 @@ class PopularityProfileTests(unittest.TestCase):
                         {10: float('nan')}, {10: float('inf')},
                         {10: '5'}, {10: 10**400}):
             with self.subTest(ratings=ratings):
-                with self.assertRaises(InvalidDataError):
-                    model.prepare_profile(ratings)
+                self.assertRaises(InvalidDataError, model.prepare_profile, ratings)
         for ratings in ({999: 5}, {True: 5}, {'10': 5}):
-            with self.assertRaises(UnknownItemError):
-                model.prepare_profile(ratings)
+            self.assertRaises(UnknownItemError, model.prepare_profile, ratings)
         for item_id in (999, True, '10'):
-            with self.assertRaises(UnknownItemError):
-                model.score_profile({}, item_id)
+            self.assertRaises(UnknownItemError, model.score_profile, {}, item_id)
 
     def test_unfitted_and_failed_refit(self):
         model = PopularityRecommender()
-        with self.assertRaises(ModelNotFittedError):
-            model.prepare_profile({})
+        self.assertRaises(ModelNotFittedError, model.prepare_profile, {})
         model.fit(make_data())
         prepared = model.prepare_profile({})
-        with self.assertRaises(InvalidDataError):
-            model.fit(None)
-        with self.assertRaises(ModelNotFittedError):
-            prepared.score(10)
+        self.assertRaises(InvalidDataError, model.fit, None)
+        self.assertRaises(ModelNotFittedError, prepared.score, 10)
 
     def test_prepared_profile_rejects_refitted_model(self):
         model = self.make_model()
@@ -58,8 +52,7 @@ class PopularityProfileTests(unittest.TestCase):
         revision = prepared.fit_revision
         model.fit(make_data())
         self.assertEqual(prepared.fit_revision, revision)
-        with self.assertRaises(InvalidRequestError):
-            prepared.score(10)
+        self.assertRaises(InvalidRequestError, prepared.score, 10)
         self.assertEqual(model.prepare_profile({}).score(10), 2.0)
 
     def test_caller_mutation_does_not_affect_prepared_profile(self):
