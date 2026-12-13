@@ -60,15 +60,14 @@ Data/model/selector không được đọc rating test. Profile nhận ở thờ
 không được ghi vào model cộng đồng đang dùng chung. ModelArtifact chỉ chứa model
 đã fit và metadata; không lưu session/profile tạm của người khác vào artifact.
 
-## Tài liệu phase 1
+## Tài liệu liên quan
 
-- [API cũ](../module_contracts.md), [UML cũ](../architecture.md).
-- [Phân công cũ](../team_tasks.md), [Integration check cũ](../integration_check.md).
-- [Thực nghiệm cũ](../../experiments/experiment.md).
+- [API chung giữa các module](../module_contracts.md).
+- [Kiến trúc và UML](../architecture.md).
+- [UML Model phase 2](../models_uml.mmd).
+- [Hướng dẫn demo local](../STREAMLIT_DEMO.md).
 
-Tham khảo cách tách tài liệu chạy / tích hợp / checklist từ
-[Griductive](https://github.com/bumbleboo021/griductive), đặc biệt
-[README](https://github.com/bumbleboo021/griductive/blob/main/README_vi.md),
-[Integration](https://github.com/bumbleboo021/griductive/blob/main/docs/INTEGRATION_vi.md)
-và [TODO](https://github.com/bumbleboo021/griductive/blob/main/TODO_vi.md).
-Chỉ tham khảo cách tổ chức; không nhập mã nguồn/thuật toán từ dự án đó.
+Các tài liệu chung trên được cập nhật theo code hiện tại, không phải bản lưu riêng
+của phase 1. Hồ sơ từ đợt phase 1 gồm [phân công](../team_tasks.md),
+[kiểm tra tích hợp](../integration_check.md) và
+[kết quả thực nghiệm](../../experiments/experiment.md).
