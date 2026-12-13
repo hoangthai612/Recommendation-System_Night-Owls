@@ -481,7 +481,25 @@ classDiagram
 classDiagram
     class RecommendationService {
       -dict _models
-      +recommend(user_id, top_k, model_name) list
+      -dict _index_cache
+      -str default_fallback
+      +list_models() tuple
+      +recommend(user_id, top_k, model_name, fallback_model) list
+      +recommend_hybrid(user_id, top_k, weights, normalization) list
+    }
+    class ModelArtifact {
+      +BaseRecommender model
+      +str model_name
+      +dict model_params
+      +int random_seed
+      +tuple split_fractions
+      +str trained_at_iso
+      +int train_interaction_count
+      +int format_version
+      +str split_policy
+      +dict split_params
+      +str dataset_fingerprint
+      +from_fitted_model(...) ModelArtifact
     }
     class BaseRecommender {
       +InteractionDataset training_data
@@ -498,6 +516,7 @@ classDiagram
     RecommendationService o-- BaseRecommender : model registry
     RecommendationService ..> Recommendation : creates
     Recommendation --> Movie : refers to
+    ModelArtifact o-- BaseRecommender : persists
 ```
 
 ## Tự phản biện theo tiêu chí OOP

@@ -34,7 +34,7 @@ khả năng gợi ý khi người dùng có ít lịch sử.
 | Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Đã có implementation và test MF |
 | Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | MF, Popularity và ItemKNN đã có profile API; ItemKNN có neighbor chỉ đọc |
 | Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Demo local có bổ sung rating cho cả 3 model; chưa có hỏi thích nghi |
-| Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã có đề xuất API |
+| Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã triển khai `model_store.py`, tối ưu Top-K `heapq.nlargest`, `fallback_model`/`recommend_hybrid` và 5 subcommand CLI kèm tests |
 | Đánh giá mở rộng | Đo coverage, quality retention, độ đa dạng và tác động của thiếu lịch sử | Đã có đặc tả |
 
 Tiến độ chi tiết ở [TODO](TODO.md). Chữ ký hàm và skeleton chưa được tính là
@@ -112,12 +112,23 @@ Các lệnh dưới đây sử dụng chức năng phase 1 đã triển khai:
 .\.venv\Scripts\python.exe main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model item_knn --num-neighbors 20
 ```
 
+CLI cũng hỗ trợ đầy đủ 5 subcommand cho Service Layer (cú pháp cũ không có subcommand tự động chạy `recommend`):
+
+```powershell
+.\.venv\Scripts\python.exe main.py fit --data-dir data/ml-latest-small --model item_knn --num-neighbors 20 --save-model experiments/item_knn_k20.pkl
+.\.venv\Scripts\python.exe main.py recommend --load-model experiments/item_knn_k20.pkl --user-ids 1 2 --top-k 10 --format json
+.\.venv\Scripts\python.exe main.py evaluate --data-dir data/ml-latest-small --model popularity --split validation --top-k 10
+.\.venv\Scripts\python.exe main.py tune --data-dir data/ml-latest-small --neighbors-grid 5 10 20 50 --metric ndcg_at_k --eval-test
+.\.venv\Scripts\python.exe main.py compare --data-dir data/ml-latest-small --models popularity item_knn --split validation --top-k 10
+```
+
 `top_k` là số kết quả tối đa; `num_neighbors` là số láng giềng mỗi phim giữ khi
 fit ItemKNN. Hai tham số có ý nghĩa riêng. ItemKNN có thể trả ít hơn K phim nếu
-không đủ cơ sở tính điểm; luồng phase 1 chưa tự động fallback sang Popularity.
+không đủ cơ sở tính điểm; luồng phase 1 giữ mặc định không fallback (có thể bật
+qua `--fallback-model popularity` khi gọi `recommend`).
 
-MF, hỏi đáp và các subcommand CLI mới sẽ có hướng dẫn chạy khi implementation
-và kiểm thử tích hợp hoàn tất; không dùng skeleton để báo kết quả thực nghiệm.
+MF và hỏi đáp chưa có trong các subcommand CLI; hướng dẫn tương ứng sẽ được bổ sung
+khi tích hợp đầy đủ và kiểm thử hoàn tất, không dùng skeleton để báo kết quả thực nghiệm.
 
 ### 4. Chạy kiểm thử
 

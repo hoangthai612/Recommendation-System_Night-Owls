@@ -187,6 +187,25 @@ Recommendation cũ không thêm field. skip không là rating 0; rated items kh�
 ý lại. Live session ID/TTL/version, question/answer DTO theo mục 13 bản Nhân;
 C/D cần chốt ownership và API start/status/answer/finish trước triển khai.
 
+### Service hiện có mở rộng (`RecommendationService`)
+
+Đã triển khai trong `src/cinerec/services/recommendation_service.py` (tương thích ngược với Phase 1):
+
+```python
+RecommendationService(models, *, default_fallback: str | None = None)
+RecommendationService.list_models() -> tuple[str, ...]
+RecommendationService.recommend(
+    user_id, top_k, model_name, *, fallback_model: str | None = None
+) -> list[Recommendation]
+RecommendationService.recommend_hybrid(
+    user_id, top_k, weights: Mapping[str, float], *, normalization: str = "minmax"
+) -> list[Recommendation]
+```
+
+- **Tối ưu nội bộ:** `_TrainIndex` tiền sắp xếp `train_supported_movies` theo `item_id` tăng dần; duyệt ứng viên lazy (không tạo list trung gian) và chọn Top-K bằng `heapq.nlargest` trên `(ranking_score, -item_id, movie)`, chỉ khởi tạo `Recommendation` cho ≤ `top_k` phần tử thắng cuộc. Giữ nguyên thứ tự kiểm tra lỗi và tie-break Phase 1.
+- **Fallback cold-start:** Nếu `fallback_model` (hoặc `default_fallback`) khác `model_name`, Service kiểm tra `is_fitted` và khớp catalog (`InvalidDataError` nếu lệch), giữ toàn bộ kết quả model chính ở đầu rồi mới bù phần thiếu bằng model dự phòng (không trộn điểm thô, không trùng `item_id`). Khi không truyền `fallback_model` và `default_fallback=None`, `Evaluator` giữ nguyên đo thuần 1 model.
+- **Hybrid blending:** `recommend_hybrid` chuẩn hóa điểm hữu hạn theo `"minmax"` (`(s - s_min) / (s_max - s_min)`, bằng nhau gán `1.0`) hoặc `"rank"` (`1 / (rank + 1)`), tính trung bình có trọng số dương hữu hạn rồi chọn Top-K bằng `heapq.nlargest`. Không cộng điểm thô lệch thang đo.
+
 ## 6. C: fixed evaluation và bảo vệ nhãn
 
 C giữ EvaluationPlan + EvaluationTargets riêng. Profile và candidate IDs truyền
@@ -207,12 +226,21 @@ undefined, JSON null, không NaN. Cohort/subset 1M chọn seed trước khi xem 
 
 ## 7. Lưu model và luồng cũ
 
-D lưu model đã fit, format_version, model_name/config, dataset fingerprint,
-split_policy + split_params, seed và provenance của train. Đọc lại đúng context;
-không chỉ lưu random_seed khi train bằng temporal split. Atomic write, round-trip
-score/ranking đúng, metadata mismatch báo lỗi. Chỉ load pickle do nhóm tin cậy tạo;
-kiểm tra sau unpickle không làm file lạ an toàn.
+Đã triển khai tại `src/cinerec/services/model_store.py` (export qua `cinerec.services`):
 
-Nếu cần fallback sau load, phải nạp/đăng ký Popularity cùng snapshot; artifact chỉ
-chứa MF không tự sinh ra model dự phòng. `default_fallback=None` giữ evaluator cũ
-đo model thuần. Không cam kết “100% coverage” hoặc “<100ms” trước khi đo.
+```python
+MODEL_ARTIFACT_FORMAT_VERSION = 1
+compute_dataset_fingerprint(dataset: InteractionDataset) -> str
+ModelArtifact(
+    model, model_name, model_params, random_seed, split_fractions,
+    trained_at_iso, train_interaction_count, format_version=1,
+    split_policy="legacy-random", split_params={}, dataset_fingerprint=""
+)
+ModelArtifact.from_fitted_model(...) -> ModelArtifact
+save_model_artifact(artifact: ModelArtifact, path: Path | str) -> Path
+load_model_artifact(path: Path | str) -> ModelArtifact
+```
+
+D lưu model đã fit, `format_version`, `model_name`/`model_params`, `dataset_fingerprint` (SHA-256 tất định), `split_policy` + `split_params`, `random_seed` và provenance của train (`trained_at_iso`, `train_interaction_count`). Đọc lại đúng context; không chỉ lưu `random_seed` khi train bằng temporal split. `save_model_artifact` ghi nguyên tử qua file tạm + `fsync` + `os.replace`; `load_model_artifact` kiểm tra schema, `format_version`, `is_fitted` và số lượng interaction (sai hoặc file hỏng → `InvalidDataError`, thiếu file → `OSError`). Chỉ load pickle do nhóm tin cậy tạo; kiểm tra sau unpickle không làm file lạ an toàn.
+
+CLI trong `main.py` hỗ trợ 5 subcommand (`fit`, `recommend`, `evaluate`, `tune`, `compare`) và tự động route cú pháp Phase 1 không có subcommand sang `recommend`. Trong `recommend`, nếu truyền `--load-model`, CLI luôn chạy bằng model đã nạp dù có truyền kèm `--data-dir` hay không (bỏ qua `--data-dir` kèm thông báo ra `stderr`); kiểm tra khớp `--model` nếu được truyền tường minh. Nếu cần fallback sau load, phải nạp/đăng ký model dự phòng qua `--fallback-load-model`; artifact chỉ chứa model chính không tự sinh ra model dự phòng. `default_fallback=None` giữ evaluator cũ đo model thuần. Không cam kết “100% coverage” hoặc “<100ms” trước khi đo.

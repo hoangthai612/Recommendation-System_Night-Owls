@@ -47,11 +47,12 @@ chữ ký hàm/file skeleton không được tính là tính năng hoàn thành.
 
 ## D — Service/demo
 
-- [ ] Model artifact + context/split policy, load/save tests.
-- [ ] Top-K tối ưu tương đương phase 1, tie-break không đổi.
+- [x] Model artifact + context/split policy, load/save tests (`src/cinerec/services/model_store.py`, `ModelStoreTests`).
+- [x] Top-K tối ưu tương đương phase 1, tie-break không đổi (`heapq.nlargest`, `ServiceTopKEquivalenceTests`).
+- [x] Fallback cold-start (`default_fallback`/`fallback_model`) và `recommend_hybrid` (`minmax`/`rank`) trong `RecommendationService` (`ServiceFallbackAndHybridTests`).
+- [x] CLI `fit`/`recommend`/`evaluate`/`tune`/`compare`, tương thích lệnh cũ (`main.py`, `CliPhase2WorkflowTests`).
 - [ ] Explicit candidate API, profile serving, fallback source counts.
 - [ ] Hỏi rating/skip/finish và selector/session theo API nhóm chốt.
-- [ ] CLI fit/recommend/evaluate/tune/compare, tương thích lệnh cũ.
 - [ ] Quyết định có UI/hybrid trong bản nộp hay không.
 
 ## Tích hợp và báo cáo
