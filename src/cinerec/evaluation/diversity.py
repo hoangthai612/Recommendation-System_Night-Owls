@@ -85,7 +85,7 @@ class IntraListDiversityAtk:
         if not isinstance(items, Sequence):
             raise ValueError("Items must be a sequence of integer")
         for item_id in items:
-            if len(self._genres[item_id]) == 0:
+            if not self._genres.get(item_id):
                 return item_id 
         return None
      

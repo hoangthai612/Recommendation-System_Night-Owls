@@ -4,7 +4,7 @@ from cinerec.models import BaseRecommender
 from cinerec.evaluation.metrics import RankingMetric
 from cinerec.evaluation.results import EvaluationRunContext, ExperimentReport
 from cinerec.evaluation.protocols import build_evaluation_plan
-from cinerec.evaluation.detail_evaluator import DetailedEvaluator
+from cinerec.evaluation.detailed_evaluator import DetailedEvaluator
 
 
 class EvaluationRunner:

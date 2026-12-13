@@ -4,14 +4,12 @@ from importlib import import_module
 import unittest
 
 from cinerec.exceptions import InvalidDataError
-from tests.evaluation_support import genre_metadata_dependency
+from cinerec.entities import MovieMetadata
 
 
 class GenreDiversityTestCase(unittest.TestCase):
     def setUp(self):
-        metadata_context = genre_metadata_dependency()
-        metadata_type = metadata_context.__enter__()
-        self.addCleanup(metadata_context.__exit__, None, None, None)
+        metadata_type = MovieMetadata
         self.diversity = import_module("cinerec.evaluation.diversity")
         self.metadata = {
             1: metadata_type(item_id=1, genres=("Action",)),
