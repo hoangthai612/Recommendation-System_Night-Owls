@@ -14,10 +14,10 @@ chữ ký hàm/file skeleton không được tính là tính năng hoàn thành.
 
 ## A — Data
 
-- [ ] MovieLens1M loader + auto detect; test latin-1/::.
-- [ ] MovieMetadata sidecar + load_movie_metadata.
-- [ ] Temporal + global ratio policies; timestamp boundaries/quantiles.
-- [ ] Giữ catalog/cold items, regression small và pickle round-trip.
+- [x] MovieLens1M loader + auto detect; test latin-1/::.
+- [x] MovieMetadata sidecar + load_movie_metadata.
+- [x] Temporal + global ratio policies; timestamp boundaries/quantiles.
+- [x] Giữ catalog/cold items, regression small và pickle round-trip.
 
 ## B — Models
 

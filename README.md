@@ -30,7 +30,7 @@ khả năng gợi ý khi người dùng có ít lịch sử.
 | Hạng mục | Mục đích | Trạng thái |
 | --- | --- | --- |
 | MovieLens 1M | Thực nghiệm trên bộ rating lớn hơn, thêm loader `.dat` | Đã tích hợp loader của Khoa; MF/Streamlit đã smoke trên 1M, chưa tune |
-| Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã có đề xuất API |
+| Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã triển khai MovieMetadata, load_movie_metadata(), RatioSplitter, GlobalTemporalSplitter, SplitterFactory và kiểm thử |
 | Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Đã có implementation và test MF |
 | Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | MF, Popularity và ItemKNN đã có profile API; ItemKNN có neighbor chỉ đọc |
 | Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Demo local có bổ sung rating cho cả 3 model; chưa có hỏi thích nghi |
@@ -101,7 +101,7 @@ data/
 
 Dataset được tải riêng, không nằm trong repository. Có thể truyền đường dẫn
 thư mục dataset khác qua `--data-dir`. Xem [thông tin dữ liệu](docs/dataset_choice.md).
-Bộ `ml-1m` dùng `.dat` và cần loader phase 2; chưa dùng trực tiếp với loader CSV cũ.
+Bộ `ml-1m` đặt tại `data/ml-1m/` (`movies.dat`, `ratings.dat`) và đã được hỗ trợ qua `MovieLens1MRepository` hoặc `create_repository(data_dir)` (tự nhận diện CSV/DAT).
 
 ### 3. Chạy gợi ý
 
@@ -163,7 +163,7 @@ số phim được bù bằng Popularity. Xem [quy tắc tích hợp](docs/phase
 ```text
 main.py                     CLI hiện có
 src/cinerec/
-  entities/                 User, Movie, Interaction, Recommendation
+  entities/                 User, Movie, Interaction, Recommendation, MovieMetadata
   data/                     Dataset, loader và các cách chia tập
   models/                   Base, Popularity, ItemKNN; MF/fold-in và profile contracts
   services/                 Chọn ứng viên và xếp hạng

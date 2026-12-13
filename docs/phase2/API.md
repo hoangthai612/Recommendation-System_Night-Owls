@@ -31,7 +31,12 @@ compute_temporal_cutoffs(dataset, *, train_ratio=0.8, validation_ratio=0.1) -> t
 ```
 
 - `auto`: CSV small hoặc DAT 1M. Nếu cùng folder có đủ cả hai định dạng thì báo
-  InvalidDataError yêu cầu format tường minh; không đoán. Thiếu file: OSError.
+  `InvalidDataError` yêu cầu format tường minh; không đoán. Thiếu thư mục hoặc thiếu
+  cặp file nhận diện ở `create_repository(..., dataset_format="auto")`:
+  `FileNotFoundError` (`OSError`); `dataset_format` hoặc `data_dir` sai kiểu:
+  `InvalidRequestError`. Riêng `MovieLensRepository.load()` /
+  `MovieLens1MRepository.load()` và `.load_movie_metadata()` giữ `InvalidDataError`
+  khi thiếu thư mục/file để tương thích ngược Phase 1.
 - CSV UTF-8, header; DAT `::`, không header, movies latin-1. Users lấy theo hợp
   đồng catalog của A, không bắt B parse users.dat. Giữ ID gốc; B tự map index.
 - Genres rỗng/`(no genres listed)` → tuple rỗng; strip/dedupe/sort. Không sửa Movie.
@@ -40,9 +45,19 @@ compute_temporal_cutoffs(dataset, *, train_ratio=0.8, validation_ratio=0.1) -> t
   hợp lệ → InvalidRequestError. Không tự đẩy rating qua biên để ép đủ 80/10/10.
 - Chốt mốc bằng train/validation policy trước khi xem chất lượng test; giữ cold
   users/items trong catalog. GlobalRatio và legacy per-user là hai protocol khác.
-- `SplitterFactory().create(policy, **kwargs)` (instance-based, tự nạp sẵn 3 policy mặc định) là facade đề xuất của A; policy
-  `legacy-random|global-time|global-ratio`. A phải công bố cách xử lý timestamp
-  đồng hạng/quantile và test tính xác định trước khi C dùng.
+- `SplitterFactory().create(policy, **kwargs)` (instance-based, tự nạp sẵn 3 policy mặc định)
+  là facade đề xuất của A; policy `legacy-random|global-time|global-ratio`.
+- Quy tắc phân vị & timestamp đồng hạng (ties) của `compute_temporal_cutoffs(dataset, *, train_ratio=0.8, validation_ratio=0.1)`:
+  sắp xếp tăng dần toàn bộ `timestamps` (`n = len(timestamps)`), tính
+  `train_idx = math.floor(n * train_ratio)` và
+  `val_idx = math.floor(n * (train_ratio + validation_ratio))`, đặt
+  `train_end = timestamps[train_idx]` và `validation_end = timestamps[val_idx]`.
+  Mọi tương tác có cùng `timestamp` luôn đi vào cùng một phân vùng theo biên
+  `< train_end`, `train_end <= ts < validation_end`, `>= validation_end` (tuyệt đối
+  không xé lẻ tie hay đẩy rating qua biên). Nếu `train_end >= validation_end` hoặc
+  `timestamps[0] >= train_end` (do ties hoặc không đủ mốc phân biệt) thì báo
+  `InvalidDataError`. Quy tắc tất định 100%, bất biến với thứ tự đầu vào và đã được
+  kiểm thử trong `tests/test_data.py`.
 
 ## 3. B: profile scoring chung
 
