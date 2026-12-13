@@ -77,7 +77,7 @@ Lệnh publish nhánh tích hợp (chưa tự thực thi): `git push -u origin p
 ## Skeleton và kiểm tra
 
 `src/cinerec/models/profile_scorer.py` là typing contract thật, không có thuật toán.
-`matrix_factorization.py` là skeleton fail-fast bằng NotImplementedError; chưa
-export từ models/__init__.py, không thay model nào đang chạy. Chỉ B hoàn thiện.
+`matrix_factorization.py` đã có MF/fold-in và export từ Models; xem
+[MF_HANDOFF.md](MF_HANDOFF.md). Service cũ dùng được khi caller đăng ký tên mf; CLI chưa thêm cờ MF.
 `contracts/phase2/*.pyi` dùng để đọc/review chữ ký; không được đặt lên PYTHONPATH
 hay dùng làm output benchmark. Không thêm tests pass giả hoặc bỏ qua module cũ.

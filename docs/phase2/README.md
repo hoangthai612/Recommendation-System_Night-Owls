@@ -26,15 +26,20 @@ không phải điều kiện để hoàn thành MF; việc giữ UI/hybrid và a
 Luồng nhận rating mới cho MF đã được Bình/Nhân thống nhất về hướng; API chuẩn bị
 profile trong bản này vẫn cần C/D review trước khi code tích hợp.
 
+## Bàn giao MF
+
+MF và fold-in đã có implementation và 20 test riêng. Xem [MF_HANDOFF.md](MF_HANDOFF.md)
+để gọi API và biết giới hạn đã kiểm tra. Các module phase 2 khác vẫn theo tiến độ owner.
+
 ## Trạng thái khung
 
 - Đã tạo nhánh local `phase-2` từ `origin/develop` tại commit `f24f60968209ea99b2017b2eefc2e973fa5af975`.
 - Đã kiểm tra baseline: `96 tests`, `OK` ngày 04/12/2026.
-- Thêm Protocol và skeleton MF; chưa có thuật toán MF/fold-in.
+- Protocol profile và implementation MF/fold-in đã có; xem bàn giao MF bên trên.
 - Các API Data/Service/Evaluation dưới đây là hợp đồng triển khai, chưa tự xuất hiện
   trong runtime. Các file `.pyi` trong `contracts/phase2/` là bản chữ ký tham chiếu,
   không phải module chạy và không thay thế package `cinerec`.
-- Không đăng ký MF vào CLI trước khi implementation và test thật đạt.
+- MF đã export từ package Models; CLI do D bổ sung registry/cờ theo hợp đồng nhóm.
 
 ## Hai đường chạy
 

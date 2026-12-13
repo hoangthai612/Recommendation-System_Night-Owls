@@ -19,17 +19,24 @@ class InteractionDataset:
             raise InvalidDataError("users must contain User objects")
         if not all(isinstance(movie, Movie) for movie in self.movies):
             raise InvalidDataError("movies must contain Movie objects")
-        if not all(isinstance(event, Interaction) for event in self.interactions):
-            raise InvalidDataError("interactions must contain Interaction objects")
+
         user_ids = {user.user_id for user in self.users}
         item_ids = {movie.item_id for movie in self.movies}
         if len(user_ids) != len(self.users) or len(item_ids) != len(self.movies):
             raise InvalidDataError("catalog IDs must be unique")
-        if any(event.user_id not in user_ids or event.item_id not in item_ids for event in self.interactions):
-            raise InvalidDataError("interaction references an unknown catalog ID")
-        pairs = {(event.user_id, event.item_id) for event in self.interactions}
-        if len(pairs) != len(self.interactions):
-            raise InvalidDataError("each user/movie pair may occur only once")
+
+        seen_pairs = set()
+        for event in self.interactions:
+            if not isinstance(event, Interaction):
+                raise InvalidDataError("interactions must contain Interaction objects")
+            if event.user_id not in user_ids or event.item_id not in item_ids:
+                raise InvalidDataError("interaction references an unknown catalog ID")
+            
+            pair = (event.user_id, event.item_id)
+            if pair in seen_pairs:
+                raise InvalidDataError("each user/movie pair may occur only once")
+            seen_pairs.add(pair)
+
 
     def with_interactions(self, interactions: tuple[Interaction, ...]) -> "InteractionDataset":
         """Create a partition with the same catalog and a different interaction set."""

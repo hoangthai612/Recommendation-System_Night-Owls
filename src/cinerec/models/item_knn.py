@@ -1,7 +1,10 @@
+from collections.abc import Mapping
 from heapq import heappush, heapreplace
 from math import isfinite, sqrt
 
-from cinerec.exceptions import InvalidDataError, InvalidRequestError
+from cinerec.exceptions import (
+    InvalidDataError, InvalidRequestError, ModelNotFittedError, UnknownItemError,
+)
 from cinerec.models.base_recommender import BaseRecommender
 
 
@@ -102,17 +105,83 @@ class ItemKNNRecommender(BaseRecommender):
             self._neighbors[item_id] = neighbors
 
     def _get_score(self, user_id, item_id):
-        if user_id not in self._user_ratings or item_id not in self._neighbors:
+        if user_id not in self._user_ratings:
             return float("-inf")
+        return self._score_with_ratings(self._user_ratings[user_id], item_id)
 
+    def _score_with_ratings(self, ratings, item_id):
+        """Use train-selected neighbors with the supplied visible ratings only."""
+        if item_id not in self._neighbors:
+            return float("-inf")
         weighted_sum = 0.0
         similarity_sum = 0.0
         for neighbor_id, similarity in self._neighbors[item_id]:
-            if neighbor_id in self._user_ratings[user_id]:
-                rating = self._user_ratings[user_id][neighbor_id]
+            if neighbor_id in ratings:
+                rating = ratings[neighbor_id]
                 weighted_sum += similarity * rating
                 similarity_sum += similarity
         if similarity_sum == 0:
             return float("-inf")
-        return weighted_sum / similarity_sum
+        if not isfinite(weighted_sum):
+            raise InvalidDataError("Diem ItemKNN bi tran so")
+        score = weighted_sum / similarity_sum
+        if not isfinite(score):
+            raise InvalidDataError("Diem ItemKNN khong huu han")
+        return score
+
+    def _check_item_id(self, item_id):
+        if type(item_id) is not int or item_id not in self._item_ids:
+            raise UnknownItemError("item_id khong ton tai")
+
+    def _validate_profile(self, ratings):
+        if not self.is_fitted:
+            raise ModelNotFittedError("Model chua duoc fit")
+        if not isinstance(ratings, Mapping):
+            raise InvalidDataError("ratings phai la mapping item_id -> rating")
+        copied_ratings = {}
+        for item_id, rating in ratings.items():
+            self._check_item_id(item_id)
+            if type(rating) not in (int, float):
+                raise InvalidDataError("Rating phai la so")
+            try:
+                rating_value = float(rating)
+            except OverflowError:
+                raise InvalidDataError("Rating qua lon")
+            if not isfinite(rating_value) or rating_value <= 0:
+                raise InvalidDataError("Rating phai duong va huu han")
+            copied_ratings[item_id] = rating_value
+        return copied_ratings
+
+    def item_neighbors(self, item_id):
+        """Immutable snapshot, ordered by similarity descending then ID ascending."""
+        if not self.is_fitted:
+            raise ModelNotFittedError("Model chua duoc fit")
+        self._check_item_id(item_id)
+        return tuple(self._neighbors.get(item_id, ()))
+
+    def prepare_profile(self, ratings):
+        return _PreparedItemKNNProfile(self, self._validate_profile(ratings))
+
+    def score_profile(self, ratings, item_id):
+        return self.prepare_profile(ratings).score(item_id)
+
+
+class _PreparedItemKNNProfile:
+    def __init__(self, model, ratings):
+        self._model = model
+        self._ratings = dict(ratings)
+        self._fit_revision = model.fit_revision
+
+    def _get_fit_revision(self):
+        return self._fit_revision
+
+    fit_revision = property(_get_fit_revision)
+
+    def score(self, item_id):
+        if not self._model.is_fitted:
+            raise ModelNotFittedError("Model chua duoc fit")
+        if self._fit_revision != self._model.fit_revision:
+            raise InvalidRequestError("Model da fit lai, can prepare_profile lai")
+        self._model._check_item_id(item_id)
+        return self._model._score_with_ratings(self._ratings, item_id)
 

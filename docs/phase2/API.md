@@ -100,12 +100,13 @@ Selector fixed/random có thể dùng với MF; graph adaptive cho MF chưa đư
 
 fit_revision khởi đầu 0, tăng **mỗi lần gọi fit**, kể cả lần lỗi; đặt trước reset/
 validation. D kiểm tra revision của cả primary/fallback. Giữ nguyên quy tắc phase 1:
-fit thất bại → is_fitted=False, score và training_data bị chặn. Khung chưa sửa Base.
+fit thất bại → is_fitted=False, score và training_data bị chặn. Base đã triển khai fit_revision.
 
 ## 4. MF cơ bản và fold-in
 
 Tên chung `MatrixFactorizationRecommender`, registry `mf` khi implementation đạt.
-Skeleton ở `models/matrix_factorization.py`, chưa export/đăng ký để CLI không gọi nhầm.
+Implementation ở `models/matrix_factorization.py` đã export từ Models; xem
+[MF_HANDOFF.md](MF_HANDOFF.md) để gọi API và biết kết quả test. CLI registry do D tích hợp.
 
 Bản cơ bản đề xuất dot product: `pred(u,i) = dot(p_u, q_i)`; loss trên observed
 train ratings với regularization L2. Không coi ô thiếu là 0 sao, không tạo toàn bộ
