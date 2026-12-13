@@ -29,3 +29,19 @@ Giữ **API và tên dữ liệu** (`user_id`, `item_id`, `rating`, `timestamp`,
 - Có thể lấy một tập con xác định bằng seed từ một bản MovieLens CSV lớn để kiểm tra đường mở rộng, nhưng báo cáo rõ đó là **subset tự tạo**, không gọi là kết quả benchmark chính thức. Khi đổi dataset, chạy lại split, fit, tune, test và Cornac trên cùng bản mới; không so trực tiếp metric giữa hai dataset như thể cùng một thí nghiệm.
 
 Nên dùng `ml-latest-small` để hoàn thành kiến trúc, tests và đối chứng trước; chỉ tăng quy mô sau khi đã có kết quả chạy xuyên suốt và đo được bộ nhớ/thời gian.
+
+## Dataset mở rộng Phase 2: MovieLens `ml-1m`
+
+Đã tích hợp loader `.dat` (`MovieLens1MRepository`) và bộ nhận diện định dạng `create_repository(data_dir, dataset_format="auto")` cho [MovieLens 1M](https://grouplens.org/datasets/movielens/1m/). Định dạng dùng dấu phân cách hai ký tự `::`, không có dòng header, mở `movies.dat` bằng `latin-1`.
+
+| File | Số dòng dữ liệu | Dung lượng (bytes) | Định dạng | Dùng trong Phase 2 |
+| --- | ---: | ---: | --- | --- |
+| `movies.dat` | 3.883 | 171.308 | `movieId::title::genres` (`latin-1`, không header) | Có: tạo catalog `Movie` và sidecar `MovieMetadata`. |
+| `ratings.dat` | 1.000.209 | 24.594.131 | `userId::movieId::rating::timestamp` (không header) | Có: tạo `User` và `Interaction`. |
+| `users.dat` | 6.040 | 134.368 | `UserID::Gender::Age::Occupation::Zip-code` | Chưa dùng: giữ hợp đồng trích xuất `User` từ `ratings.dat`. |
+
+Kiểm tra cục bộ trên `data/ml-1m/` (`test_real_ml1m_integration`): `6.040` user có rating; `3.883` phim trong catalog (`3.706` phim có rating và **`177` phim cold** giữ nguyên trong catalog); `1.000.209` rating thuộc tập mức nguyên `{1.0, 2.0, 3.0, 4.0, 5.0}`, độ thưa khoảng `95,74%`; `0` phim thiếu genre và giữ nguyên nhãn gốc như `"Children's"`; hỗ trợ tiêu đề ISO-8859-1 như `73::Misérables, Les (1995)`.
+
+Mã băm **SHA-256** tính trực tiếp từ các tệp nguồn cục bộ `data/ml-1m/`:
+- `movies.dat`: `0140FC2356357C1A851D0F52E893A1E4D3696DF632C4141CEA8D5BC3D621F0B9`
+- `ratings.dat`: `506D64CA44484487C11DC2D9A28DE5C54948213E6B96285E298AFE28D6EA4E0F`

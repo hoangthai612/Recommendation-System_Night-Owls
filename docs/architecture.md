@@ -184,13 +184,38 @@ sequenceDiagram
 
 ```mermaid
 classDiagram
+    class MovieMetadata {
+      +int item_id
+      +tuple genres
+      +from_raw(item_id, raw_genres) MovieMetadata
+    }
     class DataRepository {
       <<abstract>>
       +load() InteractionDataset
+      +load_movie_metadata() dict
+    }
+    class BaseMovieLensRepository {
+      <<abstract>>
+      +Path data_dir
+      +str movies_filename*
+      +str ratings_filename*
+      +iter_movie_rows(movies_path)* list
+      +iter_rating_rows(ratings_path)* list
+      +validate_data_dir() void
+      +load() InteractionDataset
+      +load_movie_metadata() dict
     }
     class MovieLensRepository {
-      +Path data_dir
-      +load() InteractionDataset
+      +str movies_filename
+      +str ratings_filename
+      +iter_movie_rows(movies_path) list
+      +iter_rating_rows(ratings_path) list
+    }
+    class MovieLens1MRepository {
+      +str movies_filename
+      +str ratings_filename
+      +iter_movie_rows(movies_path) list
+      +iter_rating_rows(ratings_path) list
     }
     class InteractionDataset {
       +tuple users
@@ -203,14 +228,52 @@ classDiagram
       +InteractionDataset validation
       +InteractionDataset test
     }
-    DataRepository <|-- MovieLensRepository
-    MovieLensRepository ..> InteractionDataset : parses
+    class DataSplitter {
+      <<abstract>>
+      +str policy_name*
+      +params_dict() dict
+      +split(dataset) DatasetSplits
+    }
+    class StratifiedSplitter {
+      +str policy_name
+      +params_dict() dict
+      +split(dataset) DatasetSplits
+    }
+    class RatioSplitter {
+      +str policy_name
+      +params_dict() dict
+      +split(dataset) DatasetSplits
+    }
+    class GlobalTemporalSplitter {
+      +str policy_name
+      +params_dict() dict
+      +from_quantiles(dataset, train_ratio, validation_ratio) GlobalTemporalSplitter
+      +split(dataset) DatasetSplits
+    }
+    class SplitterFactory {
+      -dict _registry
+      +create(policy_name, **kwargs) DataSplitter
+    }
+    DataRepository <|-- BaseMovieLensRepository
+    BaseMovieLensRepository <|-- MovieLensRepository
+    BaseMovieLensRepository <|-- MovieLens1MRepository
+    BaseMovieLensRepository ..> InteractionDataset : parses
+    BaseMovieLensRepository ..> MovieMetadata : creates
     DatasetSplits *-- InteractionDataset
+    DataSplitter <|-- StratifiedSplitter
+    DataSplitter <|-- RatioSplitter
+    DataSplitter <|-- GlobalTemporalSplitter
+    DataSplitter ..> InteractionDataset : reads
+    DataSplitter ..> DatasetSplits : creates
+    SplitterFactory ..> DataSplitter : creates
 ```
 
-`split_interactions(dataset, validation_fraction, test_fraction, random_seed)` là hàm dùng `InteractionDataset` và tạo `DatasetSplits`.
+Hàm cấp module:
+- `create_repository(data_dir, *, dataset_format="auto") -> DataRepository` trong `loaders.py` tự nhận diện `ml-latest-small` (CSV UTF-8) hoặc `ml-1m` (DAT `::` `latin-1`).
+- `split_interactions(dataset, *, validation_fraction=0.1, test_fraction=0.1, random_seed=42)` giữ nguyên hành vi Phase 1 (bọc `StratifiedSplitter`).
+- `compute_temporal_cutoffs(dataset, *, train_ratio=0.8, validation_ratio=0.1)` và `split_interactions_by_time(dataset, *, train_end, validation_end)` trong `splitter.py` phục vụ protocol `global-time` (xử lý tất định timestamp đồng hạng, giữ user/item cold trong catalog).
 
-Tỷ lệ train/validation/test **80/10/10** là mặc định. Split theo từng user với seed 42; số validation/test của mỗi user được làm tròn xuống, phần còn lại là train. Chi tiết thứ tự xáo trộn và xử lý user ít rating ở [API giữa các module](module_contracts.md). Loader và splitter đã được gộp từ phần A.
+Áp dụng mẫu thiết kế: **Template Method** (`BaseMovieLensRepository`), **Strategy** (`DataSplitter` cùng 3 chiến lược), và **Simple Factory** (`SplitterFactory` dạng instance-based). Chi tiết quy ước xem tại [API giữa các module](module_contracts.md) và [API phase 2](phase2/API.md).
 
 ### B — Model (Phase 2)
 
@@ -418,7 +481,25 @@ classDiagram
 classDiagram
     class RecommendationService {
       -dict _models
-      +recommend(user_id, top_k, model_name) list
+      -dict _index_cache
+      -str default_fallback
+      +list_models() tuple
+      +recommend(user_id, top_k, model_name, fallback_model) list
+      +recommend_hybrid(user_id, top_k, weights, normalization) list
+    }
+    class ModelArtifact {
+      +BaseRecommender model
+      +str model_name
+      +dict model_params
+      +int random_seed
+      +tuple split_fractions
+      +str trained_at_iso
+      +int train_interaction_count
+      +int format_version
+      +str split_policy
+      +dict split_params
+      +str dataset_fingerprint
+      +from_fitted_model(...) ModelArtifact
     }
     class BaseRecommender {
       +InteractionDataset training_data
@@ -435,6 +516,7 @@ classDiagram
     RecommendationService o-- BaseRecommender : model registry
     RecommendationService ..> Recommendation : creates
     Recommendation --> Movie : refers to
+    ModelArtifact o-- BaseRecommender : persists
 ```
 
 ## Tự phản biện theo tiêu chí OOP

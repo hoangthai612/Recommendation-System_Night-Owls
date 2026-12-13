@@ -40,8 +40,7 @@ Các phần Data/Evaluation/Service do owner tương ứng cập nhật tiến �
 - Đã tạo nhánh local `phase-2` từ `origin/develop` tại commit `f24f60968209ea99b2017b2eefc2e973fa5af975`.
 - Đã kiểm tra baseline: `96 tests`, `OK` ngày 04/12/2026.
 - Protocol profile và implementation MF/fold-in đã có; xem bàn giao MF bên trên.
-- Các API Data/Service/Evaluation dưới đây là hợp đồng triển khai, chưa tự xuất hiện
-  trong runtime. Các file `.pyi` trong `contracts/phase2/` là bản chữ ký tham chiếu,
+- Data Layer phase 2 (`MovieMetadata`, `MovieLens1MRepository`, `create_repository`, 3 chiến lược split và `SplitterFactory`) đã có implementation và kiểm thử trên nhánh `phase-2`; các API Service/Evaluation cập nhật theo tiến độ owner trong `TODO.md`. Các file `.pyi` trong `contracts/phase2/` là bản chữ ký tham chiếu,
   không phải module chạy và không thay thế package `cinerec`.
 - MF đã export từ package Models; CLI do D bổ sung registry/cờ theo hợp đồng nhóm.
 

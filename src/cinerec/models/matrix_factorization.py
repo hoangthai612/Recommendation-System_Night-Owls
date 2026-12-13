@@ -1,13 +1,3 @@
-"""Explicit-rating MF and request-local fold-in, implemented with Python lists.
-
-For each observed training rating: loss = error**2 / 2 + regularization / 2
-* (squared norm of user vector + squared norm of movie vector).
-Regularization is applied per observed rating, using pre-update factors.
-Fold-in fixes the movie vectors and penalizes only the local user vector.
-Public prediction returns raw ranking scores without clipping.
-See docs/phase2/MF_HANDOFF.md for the integration contract.
-"""
-
 from cinerec.models.base_recommender import BaseRecommender
 from math import isfinite
 import random

@@ -30,11 +30,11 @@ khả năng gợi ý khi người dùng có ít lịch sử.
 | Hạng mục | Mục đích | Trạng thái |
 | --- | --- | --- |
 | MovieLens 1M | Thực nghiệm trên bộ rating lớn hơn, thêm loader `.dat` | Đã tích hợp loader của Khoa; MF/Streamlit đã smoke trên 1M, chưa tune |
-| Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã có đề xuất API |
+| Metadata thể loại và split mới | Đo độ đa dạng; hỗ trợ temporal/global ratio split | Đã triển khai MovieMetadata, load_movie_metadata(), RatioSplitter, GlobalTemporalSplitter, SplitterFactory và kiểm thử |
 | Matrix Factorization (MF) | Học vector user/phim từ rating để dự đoán điểm | Đã có implementation và test MF |
 | Profile scoring và MF fold-in | Dùng rating vừa nhập để tạo gợi ý, giữ model cộng đồng cố định | MF, Popularity và ItemKNN đã có profile API; ItemKNN có neighbor chỉ đọc |
 | Hỏi đáp sở thích | Nhận thêm rating của user ít lịch sử; cho phép bỏ qua hoặc dừng | Demo local có bổ sung rating cho cả 3 model; chưa có hỏi thích nghi |
-| Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã có đề xuất API |
+| Lưu/tải model và fallback | Tái sử dụng model đã train; bù phim phổ biến khi thiếu kết quả | Đã triển khai `model_store.py`, tối ưu Top-K `heapq.nlargest`, `fallback_model`/`recommend_hybrid` và 5 subcommand CLI kèm tests |
 | Đánh giá mở rộng | Đo coverage, quality retention, độ đa dạng và tác động của thiếu lịch sử | Đã có đặc tả |
 
 Tiến độ chi tiết ở [TODO](TODO.md). Chữ ký hàm và skeleton chưa được tính là
@@ -101,7 +101,7 @@ data/
 
 Dataset được tải riêng, không nằm trong repository. Có thể truyền đường dẫn
 thư mục dataset khác qua `--data-dir`. Xem [thông tin dữ liệu](docs/dataset_choice.md).
-Bộ `ml-1m` dùng `.dat` và cần loader phase 2; chưa dùng trực tiếp với loader CSV cũ.
+Bộ `ml-1m` đặt tại `data/ml-1m/` (`movies.dat`, `ratings.dat`) và đã được hỗ trợ qua `MovieLens1MRepository` hoặc `create_repository(data_dir)` (tự nhận diện CSV/DAT).
 
 ### 3. Chạy gợi ý
 
@@ -112,12 +112,29 @@ Các lệnh dưới đây sử dụng chức năng phase 1 đã triển khai:
 .\.venv\Scripts\python.exe main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model item_knn --num-neighbors 20
 ```
 
+CLI đã hoàn thiện 5 subcommand cho Service Layer (cú pháp phase 1 không có subcommand tự động chạy `recommend`):
+
+- `fit`: huấn luyện model trên `splits.train` và lưu `ModelArtifact` (`--save-model`).
+- `recommend`: gợi ý cho 1 hoặc nhiều user (`--user-id` / `--user-ids`), hỗ trợ nạp model đã lưu (`--load-model`, hoạt động dù có truyền `--data-dir` hay không), bù cold-start (`--fallback-model` / `--fallback-load-model`) và xuất `--format table|json|csv`.
+- `evaluate`: đánh giá model với đủ 4 metrics trên `--split validation|test` (tùy chọn lưu `--output`).
+- `tune`: quét `--neighbors-grid` cho ItemKNN chỉ trên `splits.validation` để tránh leakage (chỉ đánh giá trên `test` khi bật `--eval-test`).
+- `compare`: so sánh các model theo Top-K cho một `--user-id` hoặc theo 4 metrics trên `validation`/`test`.
+
+```powershell
+.\.venv\Scripts\python.exe main.py fit --data-dir data/ml-latest-small --model item_knn --num-neighbors 20 --save-model experiments/item_knn_k20.pkl
+.\.venv\Scripts\python.exe main.py recommend --load-model experiments/item_knn_k20.pkl --user-ids 1 2 --top-k 10 --format json
+.\.venv\Scripts\python.exe main.py evaluate --data-dir data/ml-latest-small --model popularity --split validation --top-k 10
+.\.venv\Scripts\python.exe main.py tune --data-dir data/ml-latest-small --neighbors-grid 5 10 20 50 --metric ndcg_at_k --eval-test
+.\.venv\Scripts\python.exe main.py compare --data-dir data/ml-latest-small --models popularity item_knn --split validation --top-k 10
+```
+
 `top_k` là số kết quả tối đa; `num_neighbors` là số láng giềng mỗi phim giữ khi
 fit ItemKNN. Hai tham số có ý nghĩa riêng. ItemKNN có thể trả ít hơn K phim nếu
-không đủ cơ sở tính điểm; luồng phase 1 chưa tự động fallback sang Popularity.
+không đủ cơ sở tính điểm; luồng phase 1 giữ mặc định không fallback (có thể bật
+qua `--fallback-model popularity` khi gọi `recommend`).
 
-MF, hỏi đáp và các subcommand CLI mới sẽ có hướng dẫn chạy khi implementation
-và kiểm thử tích hợp hoàn tất; không dùng skeleton để báo kết quả thực nghiệm.
+MF và hỏi đáp sẽ có hướng dẫn chạy khi tích hợp và kiểm thử hoàn tất; không dùng
+skeleton để báo kết quả thực nghiệm.
 
 ### 4. Chạy kiểm thử
 
@@ -163,7 +180,7 @@ số phim được bù bằng Popularity. Xem [quy tắc tích hợp](docs/phase
 ```text
 main.py                     CLI hiện có
 src/cinerec/
-  entities/                 User, Movie, Interaction, Recommendation
+  entities/                 User, Movie, Interaction, Recommendation, MovieMetadata
   data/                     Dataset, loader và các cách chia tập
   models/                   Base, Popularity, ItemKNN; MF/fold-in và profile contracts
   services/                 Chọn ứng viên và xếp hạng
