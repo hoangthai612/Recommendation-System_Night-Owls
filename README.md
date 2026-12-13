@@ -112,7 +112,13 @@ Các lệnh dưới đây sử dụng chức năng phase 1 đã triển khai:
 .\.venv\Scripts\python.exe main.py --data-dir data/ml-latest-small --user-id 1 --top-k 10 --model item_knn --num-neighbors 20
 ```
 
-CLI cũng hỗ trợ đầy đủ 5 subcommand cho Service Layer (cú pháp cũ không có subcommand tự động chạy `recommend`):
+CLI đã hoàn thiện 5 subcommand cho Service Layer (cú pháp phase 1 không có subcommand tự động chạy `recommend`):
+
+- `fit`: huấn luyện model trên `splits.train` và lưu `ModelArtifact` (`--save-model`).
+- `recommend`: gợi ý cho 1 hoặc nhiều user (`--user-id` / `--user-ids`), hỗ trợ nạp model đã lưu (`--load-model`, hoạt động dù có truyền `--data-dir` hay không), bù cold-start (`--fallback-model` / `--fallback-load-model`) và xuất `--format table|json|csv`.
+- `evaluate`: đánh giá model với đủ 4 metrics trên `--split validation|test` (tùy chọn lưu `--output`).
+- `tune`: quét `--neighbors-grid` cho ItemKNN chỉ trên `splits.validation` để tránh leakage (chỉ đánh giá trên `test` khi bật `--eval-test`).
+- `compare`: so sánh các model theo Top-K cho một `--user-id` hoặc theo 4 metrics trên `validation`/`test`.
 
 ```powershell
 .\.venv\Scripts\python.exe main.py fit --data-dir data/ml-latest-small --model item_knn --num-neighbors 20 --save-model experiments/item_knn_k20.pkl
@@ -127,8 +133,8 @@ fit ItemKNN. Hai tham số có ý nghĩa riêng. ItemKNN có thể trả ít hơ
 không đủ cơ sở tính điểm; luồng phase 1 giữ mặc định không fallback (có thể bật
 qua `--fallback-model popularity` khi gọi `recommend`).
 
-MF và hỏi đáp chưa có trong các subcommand CLI; hướng dẫn tương ứng sẽ được bổ sung
-khi tích hợp đầy đủ và kiểm thử hoàn tất, không dùng skeleton để báo kết quả thực nghiệm.
+MF và hỏi đáp sẽ có hướng dẫn chạy khi tích hợp và kiểm thử hoàn tất; không dùng
+skeleton để báo kết quả thực nghiệm.
 
 ### 4. Chạy kiểm thử
 
