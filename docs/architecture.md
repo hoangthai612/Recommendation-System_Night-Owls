@@ -482,10 +482,18 @@ classDiagram
     class RecommendationService {
       -dict _models
       -dict _index_cache
-      -str default_fallback
+      -str _default_fallback
+      +__init__(models, default_fallback) void
       +list_models() tuple
       +recommend(user_id, top_k, model_name, fallback_model) list
       +recommend_hybrid(user_id, top_k, weights, normalization) list
+    }
+    class _TrainIndex {
+      +InteractionDataset train_data
+      +frozenset user_ids
+      +tuple train_supported_movies
+      +Mapping seen_by_user
+      +build(train_data) _TrainIndex
     }
     class ModelArtifact {
       +BaseRecommender model
@@ -499,7 +507,7 @@ classDiagram
       +str split_policy
       +dict split_params
       +str dataset_fingerprint
-      +from_fitted_model(...) ModelArtifact
+      +from_fitted_model(model, model_name) ModelArtifact
     }
     class BaseRecommender {
       +InteractionDataset training_data
@@ -514,10 +522,18 @@ classDiagram
       +str title
     }
     RecommendationService o-- BaseRecommender : model registry
+    RecommendationService *-- _TrainIndex : caches
     RecommendationService ..> Recommendation : creates
     Recommendation --> Movie : refers to
     ModelArtifact o-- BaseRecommender : persists
 ```
+
+Hàm cấp module trong `src/cinerec/services/model_store.py`:
+- `save_model_artifact(artifact, path) -> Path`: kiểm tra `ModelArtifact`/`is_fitted` và ghi nguyên tử ra đĩa.
+- `load_model_artifact(path) -> ModelArtifact`: nạp và xác thực schema, `format_version`, `is_fitted` và số lượng interaction.
+- `compute_dataset_fingerprint(dataset) -> str`: tính SHA-256 tất định cho `InteractionDataset`.
+
+Lớp nội bộ `_TrainIndex` trong `src/cinerec/services/recommendation_service.py` tiền sắp xếp `train_supported_movies` theo `item_id` và cache danh sách phim user đã xem trong train theo từng model.
 
 ## Tự phản biện theo tiêu chí OOP
 
