@@ -26,7 +26,12 @@ from cinerec.data import MovieLensRepository, split_interactions
 from cinerec.entities import Recommendation
 from cinerec.evaluation import Evaluator, MAPAtK, NDCGAtK, PrecisionAtK, RankingMetric, RecallAtK
 from cinerec.exceptions import CineRecError, InvalidRequestError
-from cinerec.models import BaseRecommender, ItemKNNRecommender, PopularityRecommender
+from cinerec.models import (
+    BaseRecommender,
+    ItemKNNRecommender,
+    MatrixFactorizationRecommender,
+    PopularityRecommender,
+)
 from cinerec.services import (
     ModelArtifact,
     RecommendationService,
@@ -36,7 +41,8 @@ from cinerec.services import (
 
 POPULARITY = "popularity"
 ITEM_KNN = "item_knn"
-MODEL_NAMES = (POPULARITY, ITEM_KNN)
+MF = "mf"
+MODEL_NAMES = (POPULARITY, ITEM_KNN, MF)
 SUBCOMMANDS = ("fit", "recommend", "evaluate", "tune", "compare")
 OUTPUT_FORMATS = ("table", "json", "csv")
 EVAL_FORMATS = ("table", "json")
@@ -49,6 +55,14 @@ EXIT_ERROR = 1  # argparse itself exits with 2 for usage errors
 
 def _default_metrics() -> tuple[RankingMetric, ...]:
     return (RecallAtK(), NDCGAtK(), PrecisionAtK(), MAPAtK())
+
+
+def _add_mf_args(parser: argparse.ArgumentParser) -> None:
+    """Register optional Matrix Factorization hyperparameters on CLI subcommands."""
+    parser.add_argument("--num-factors", type=int, default=32, help="MF latent factors (default: 32)")
+    parser.add_argument("--num-epochs", type=int, default=20, help="MF SGD epochs (default: 20)")
+    parser.add_argument("--learning-rate", type=float, default=0.01, help="MF learning rate (default: 0.01)")
+    parser.add_argument("--regularization", type=float, default=0.02, help="MF L2 regularization (default: 0.02)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     fit_parser.add_argument("--data-dir", type=Path, required=True, help="folder containing ratings.csv and movies.csv")
     fit_parser.add_argument("--model", choices=MODEL_NAMES, default=POPULARITY, help="recommender to fit (default: popularity)")
     fit_parser.add_argument("--num-neighbors", type=int, default=20, help="ItemKNN neighbours (default: 20)")
+    _add_mf_args(fit_parser)
     fit_parser.add_argument("--seed", type=int, default=42, help="split random seed (default: 42)")
     fit_parser.add_argument("--save-model", type=Path, required=True, help="output path for fitted ModelArtifact")
 
@@ -77,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     rec_parser.add_argument("--top-k", type=int, default=10, help="number of results (default: 10)")
     rec_parser.add_argument("--model", choices=MODEL_NAMES, default=None, help="recommender to use (default: popularity or artifact model)")
     rec_parser.add_argument("--num-neighbors", type=int, default=20, help="ItemKNN neighbours, not the result count (default: 20)")
+    _add_mf_args(rec_parser)
     rec_parser.add_argument("--seed", type=int, default=42, help="split random seed (default: 42)")
     rec_parser.add_argument("--fallback-model", choices=MODEL_NAMES, default=None, help="optional fallback recommender when primary yields < top_k")
     rec_parser.add_argument("--fallback-load-model", type=Path, default=None, help="optional saved ModelArtifact for fallback")
@@ -87,6 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     eval_parser.add_argument("--data-dir", type=Path, required=True, help="folder containing ratings.csv and movies.csv")
     eval_parser.add_argument("--model", choices=MODEL_NAMES, default=POPULARITY, help="recommender to evaluate (default: popularity)")
     eval_parser.add_argument("--num-neighbors", type=int, default=20, help="ItemKNN neighbours (default: 20)")
+    _add_mf_args(eval_parser)
     eval_parser.add_argument("--top-k", type=int, default=10, help="ranking cutoff K (default: 10)")
     eval_parser.add_argument("--seed", type=int, default=42, help="split random seed (default: 42)")
     eval_parser.add_argument("--split", choices=SPLIT_CHOICES, default="validation", help="evaluation partition (default: validation)")
@@ -109,8 +126,9 @@ def build_parser() -> argparse.ArgumentParser:
     # --- compare --------------------------------------------------------------
     cmp_parser = subparsers.add_parser("compare", help="compare models on Top-K recommendations or evaluation metrics")
     cmp_parser.add_argument("--data-dir", type=Path, required=True, help="folder containing ratings.csv and movies.csv")
-    cmp_parser.add_argument("--models", nargs="+", choices=MODEL_NAMES, default=[POPULARITY, ITEM_KNN], help="models to compare")
+    cmp_parser.add_argument("--models", nargs="+", choices=MODEL_NAMES, default=[POPULARITY, ITEM_KNN, MF], help="models to compare")
     cmp_parser.add_argument("--num-neighbors", type=int, default=20, help="ItemKNN neighbours (default: 20)")
+    _add_mf_args(cmp_parser)
     cmp_parser.add_argument("--top-k", type=int, default=10, help="ranking cutoff K (default: 10)")
     cmp_parser.add_argument("--seed", type=int, default=42, help="split random seed (default: 42)")
     cmp_parser.add_argument("--split", choices=SPLIT_CHOICES, default="validation", help="evaluation partition when --user-id is omitted")
@@ -122,18 +140,73 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def build_models(num_neighbors: int) -> dict[str, BaseRecommender]:
+def build_models(
+    num_neighbors: int,
+    *,
+    num_factors: int = 32,
+    num_epochs: int = 20,
+    learning_rate: float = 0.01,
+    regularization: float = 0.02,
+    random_seed: int = 42,
+) -> dict[str, BaseRecommender]:
     """Create the model registry; the service sees every entry only as a BaseRecommender."""
     return {
         POPULARITY: PopularityRecommender(),
         ITEM_KNN: ItemKNNRecommender(num_neighbors=num_neighbors),
+        MF: MatrixFactorizationRecommender(
+            num_factors=num_factors,
+            num_epochs=num_epochs,
+            learning_rate=learning_rate,
+            regularization=regularization,
+            random_seed=random_seed,
+        ),
     }
 
 
-def _model_params_for(model_name: str, num_neighbors: int) -> dict[str, int | float | str]:
+def _build_models_from_args(args: argparse.Namespace) -> dict[str, BaseRecommender]:
+    return build_models(
+        args.num_neighbors,
+        num_factors=args.num_factors,
+        num_epochs=args.num_epochs,
+        learning_rate=args.learning_rate,
+        regularization=args.regularization,
+        random_seed=args.seed,
+    )
+
+
+def _model_params_for(
+    model_name: str,
+    num_neighbors: int,
+    *,
+    num_factors: int = 32,
+    num_epochs: int = 20,
+    learning_rate: float = 0.01,
+    regularization: float = 0.02,
+    random_seed: int = 42,
+) -> dict[str, int | float | str]:
     if model_name == ITEM_KNN:
         return {"num_neighbors": num_neighbors}
+    if model_name == MF:
+        return {
+            "num_factors": num_factors,
+            "num_epochs": num_epochs,
+            "learning_rate": learning_rate,
+            "regularization": regularization,
+            "random_seed": random_seed,
+        }
     return {}
+
+
+def _model_params_from_args(model_name: str, args: argparse.Namespace) -> dict[str, int | float | str]:
+    return _model_params_for(
+        model_name,
+        args.num_neighbors,
+        num_factors=args.num_factors,
+        num_epochs=args.num_epochs,
+        learning_rate=args.learning_rate,
+        regularization=args.regularization,
+        random_seed=args.seed,
+    )
 
 
 def format_recommendations(recommendations: Sequence[Recommendation], *, fmt: str = "table") -> str:
@@ -196,7 +269,7 @@ def _resolve_user_ids(user_id: int | None, user_ids: Sequence[int] | None) -> li
 def _run_fit(args: argparse.Namespace) -> int:
     dataset = MovieLensRepository(args.data_dir).load()
     splits = split_interactions(dataset, random_seed=args.seed)
-    models = build_models(args.num_neighbors)
+    models = _build_models_from_args(args)
     model = models[args.model]
 
     start = time.perf_counter()
@@ -206,7 +279,7 @@ def _run_fit(args: argparse.Namespace) -> int:
     artifact = ModelArtifact.from_fitted_model(
         model=model,
         model_name=args.model,
-        model_params=_model_params_for(args.model, args.num_neighbors),
+        model_params=_model_params_from_args(args.model, args),
         random_seed=args.seed,
         split_fractions=(0.1, 0.1),
         split_policy="legacy-random",
@@ -259,7 +332,7 @@ def _run_recommend(args: argparse.Namespace) -> int:
         model_name = args.model or POPULARITY
         dataset = MovieLensRepository(args.data_dir).load()
         splits = split_interactions(dataset, random_seed=args.seed)
-        models = build_models(args.num_neighbors)
+        models = _build_models_from_args(args)
         models[model_name].fit(splits.train)
         registry[model_name] = models[model_name]
 
@@ -267,7 +340,7 @@ def _run_recommend(args: argparse.Namespace) -> int:
             artifact = ModelArtifact.from_fitted_model(
                 model=models[model_name],
                 model_name=model_name,
-                model_params=_model_params_for(model_name, args.num_neighbors),
+                model_params=_model_params_from_args(model_name, args),
                 random_seed=args.seed,
                 split_fractions=(0.1, 0.1),
                 split_policy="legacy-random",
@@ -364,7 +437,7 @@ def _format_metric_table(rows: Sequence[dict[str, object]], metric_names: Sequen
 def _run_evaluate(args: argparse.Namespace) -> int:
     dataset = MovieLensRepository(args.data_dir).load()
     splits = split_interactions(dataset, random_seed=args.seed)
-    models = build_models(args.num_neighbors)
+    models = _build_models_from_args(args)
     model = models[args.model]
 
     t0 = time.perf_counter()
@@ -381,7 +454,7 @@ def _run_evaluate(args: argparse.Namespace) -> int:
 
     payload: dict[str, object] = {
         "model": args.model,
-        "model_params": _model_params_for(args.model, args.num_neighbors),
+        "model_params": _model_params_from_args(args.model, args),
         "split": args.split,
         "seed": args.seed,
         "top_k": args.top_k,
@@ -488,7 +561,7 @@ def _run_compare(args: argparse.Namespace) -> int:
 
     dataset = MovieLensRepository(args.data_dir).load()
     splits = split_interactions(dataset, random_seed=args.seed)
-    registry = build_models(args.num_neighbors)
+    registry = _build_models_from_args(args)
 
     if args.user_id is not None:
         for name in selected_models:

@@ -35,7 +35,7 @@ chữ ký hàm/file skeleton không được tính là tính năng hoàn thành.
 - [x] Demo local: profile riêng và bổ sung rating vào lịch sử cho cả 3 model.
 - [x] Smoke MF và ItemKNN trên 1M; chưa phải kết quả tune chất lượng.
 - [x] Đồng bộ UML/contract/docs phần Model theo code phase 2.
-- [ ] D tích hợp registry MF vào CLI.
+- [x] D tích hợp registry MF vào CLI.
 
 ## C — Evaluation
 

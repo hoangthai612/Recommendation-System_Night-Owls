@@ -122,10 +122,11 @@ CLI đã hoàn thiện 5 subcommand cho Service Layer (cú pháp phase 1 không 
 
 ```powershell
 .\.venv\Scripts\python.exe main.py fit --data-dir data/ml-latest-small --model item_knn --num-neighbors 20 --save-model experiments/item_knn_k20.pkl
+.\.venv\Scripts\python.exe main.py fit --data-dir data/ml-latest-small --model mf --num-factors 32 --num-epochs 20 --save-model experiments/mf.pkl
 .\.venv\Scripts\python.exe main.py recommend --load-model experiments/item_knn_k20.pkl --user-ids 1 2 --top-k 10 --format json
-.\.venv\Scripts\python.exe main.py evaluate --data-dir data/ml-latest-small --model popularity --split validation --top-k 10
+.\.venv\Scripts\python.exe main.py evaluate --data-dir data/ml-latest-small --model mf --split validation --top-k 10
 .\.venv\Scripts\python.exe main.py tune --data-dir data/ml-latest-small --neighbors-grid 5 10 20 50 --metric ndcg_at_k --eval-test
-.\.venv\Scripts\python.exe main.py compare --data-dir data/ml-latest-small --models popularity item_knn --split validation --top-k 10
+.\.venv\Scripts\python.exe main.py compare --data-dir data/ml-latest-small --models popularity item_knn mf --split validation --top-k 10
 ```
 
 `top_k` là số kết quả tối đa; `num_neighbors` là số láng giềng mỗi phim giữ khi
@@ -133,7 +134,7 @@ fit ItemKNN. Hai tham số có ý nghĩa riêng. ItemKNN có thể trả ít hơ
 không đủ cơ sở tính điểm; luồng phase 1 giữ mặc định không fallback (có thể bật
 qua `--fallback-model popularity` khi gọi `recommend`).
 
-MF và hỏi đáp sẽ có hướng dẫn chạy khi tích hợp và kiểm thử hoàn tất; không dùng
+Luồng hỏi đáp trên CLI sẽ có hướng dẫn chạy khi tích hợp và kiểm thử hoàn tất; không dùng
 skeleton để báo kết quả thực nghiệm.
 
 ### 4. Chạy kiểm thử

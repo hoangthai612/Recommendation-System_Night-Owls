@@ -315,3 +315,76 @@ class CliPhase2WorkflowTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("[popularity]", cmp_user_out.getvalue())
         self.assertIn("[item_knn]", cmp_user_out.getvalue())
+
+    def test_mf_cli_fit_load_recommend_evaluate_compare_and_bad_config(self) -> None:
+        mf_path = self.root / "artifacts" / "mf.pkl"
+
+        fit_out = io.StringIO()
+        with redirect_stdout(fit_out):
+            code = main.run([
+                "fit", "--data-dir", str(self.data_dir),
+                "--model", "mf", "--num-factors", "4", "--num-epochs", "5",
+                "--learning-rate", "0.02", "--regularization", "0.01",
+                "--save-model", str(mf_path),
+            ])
+        self.assertEqual(code, 0)
+        self.assertTrue(mf_path.exists())
+        self.assertIn("Saved model 'mf'", fit_out.getvalue())
+
+        rec_load_out = io.StringIO()
+        with redirect_stdout(rec_load_out):
+            code = main.run([
+                "recommend", "--load-model", str(mf_path),
+                "--user-id", "1", "--top-k", "3", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        rec_payload = json.loads(rec_load_out.getvalue())
+        self.assertEqual(rec_payload["model"], "mf")
+        self.assertGreaterEqual(len(rec_payload["recommendations"]), 1)
+
+        rec_fb_out = io.StringIO()
+        with redirect_stdout(rec_fb_out):
+            code = main.run([
+                "recommend", "--data-dir", str(self.data_dir),
+                "--model", "mf", "--num-factors", "4", "--num-epochs", "5",
+                "--fallback-model", "popularity", "--user-id", "4", "--top-k", "3", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        fb_payload = json.loads(rec_fb_out.getvalue())
+        self.assertEqual(fb_payload["model"], "mf")
+        self.assertEqual(fb_payload["fallback_model"], "popularity")
+        self.assertEqual(len(fb_payload["recommendations"]), 3)
+
+        eval_out = io.StringIO()
+        with redirect_stdout(eval_out):
+            code = main.run([
+                "evaluate", "--data-dir", str(self.data_dir),
+                "--model", "mf", "--num-factors", "4", "--num-epochs", "5",
+                "--split", "validation", "--top-k", "3", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        eval_payload = json.loads(eval_out.getvalue())
+        self.assertEqual(eval_payload["model"], "mf")
+        self.assertEqual(eval_payload["model_params"]["num_factors"], 4)
+        self.assertIn("recall_at_k", eval_payload["metrics"])
+
+        cmp_out = io.StringIO()
+        with redirect_stdout(cmp_out):
+            code = main.run([
+                "compare", "--data-dir", str(self.data_dir),
+                "--models", "popularity", "item_knn", "mf",
+                "--num-neighbors", "2", "--num-factors", "4", "--num-epochs", "5",
+                "--split", "validation", "--top-k", "3", "--format", "json",
+            ])
+        self.assertEqual(code, 0)
+        cmp_payload = json.loads(cmp_out.getvalue())
+        self.assertEqual([r["model"] for r in cmp_payload["results"]], ["popularity", "item_knn", "mf"])
+
+        err_out = io.StringIO()
+        with redirect_stderr(err_out):
+            code = main.run([
+                "evaluate", "--data-dir", str(self.data_dir),
+                "--model", "mf", "--num-factors", "0",
+            ])
+        self.assertEqual(code, 1)
+        self.assertIn("InvalidRequestError", err_out.getvalue())
